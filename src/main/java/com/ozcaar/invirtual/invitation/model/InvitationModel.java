@@ -4,6 +4,15 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import com.ozcaar.invirtual.entitlement.model.EntitlementModel;
+import com.ozcaar.invirtual.plan.model.PlanModel;
+import com.ozcaar.invirtual.template.model.TemplateModel;
+import com.fasterxml.jackson.databind.JsonNode;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import lombok.Getter;
+import lombok.Setter;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -61,6 +70,45 @@ public class InvitationModel {
 
     @OneToOne(mappedBy = "invitation", fetch = FetchType.LAZY)
     private EntitlementModel entitlement;
+
+    @Getter @Setter
+    @Column(name = "source_draft_uuid", unique = true, updatable = false)
+    private UUID sourceDraftUuid;
+
+    @Getter @Setter
+    @Column(name = "source_draft_version", updatable = false)
+    private Long sourceDraftVersion;
+
+    // Selected plan is intent; only capabilitiesSnapshot represents the effective grant.
+    @Getter @Setter
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "selected_plan_id", updatable = false)
+    private PlanModel selectedPlan;
+
+    @Getter @Setter
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "template_id", updatable = false)
+    private TemplateModel template;
+
+    // Archival design data, never a source of functional permissions.
+    @Getter @Setter
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "template_snapshot", columnDefinition = "jsonb", updatable = false)
+    private JsonNode templateSnapshot;
+
+    @Getter @Setter
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb", updatable = false)
+    private JsonNode configuration;
+
+    @Getter @Setter
+    @Column(name = "schema_version", updatable = false)
+    private Integer schemaVersion;
+
+    @Getter @Setter
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "capabilities_snapshot", columnDefinition = "jsonb", updatable = false)
+    private JsonNode capabilitiesSnapshot;
 
     // Getters & setters
 

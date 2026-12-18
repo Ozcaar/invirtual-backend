@@ -40,7 +40,7 @@ public interface InvitationApiDoc {
     })
     ResponseEntity<InvitationCreationContextReadDTO> getCreationContext();
 
-    @Operation(summary = "Crear nueva invitación", description = "Devuelve la invitación creada")
+    @Operation(summary = "Crear nueva invitación", description = "Creación directa heredada. Devuelve 410 sin escrituras cuando app.draft-publication.enabled=true.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Registro correcto",
             content = @Content(mediaType = "application/json",
@@ -52,6 +52,8 @@ public interface InvitationApiDoc {
         @ApiResponse(responseCode = "403", description = "No tiene permisos",
             content = @Content(schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "409", description = "La invitación ya existe",
+            content = @Content(schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "410", description = "Creación directa retirada al habilitar publicación de borradores",
             content = @Content(schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(schema = @Schema(implementation = ApiError.class)))

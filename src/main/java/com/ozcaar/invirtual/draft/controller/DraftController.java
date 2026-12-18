@@ -18,9 +18,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import com.ozcaar.invirtual.common.exception.global.ApiError;
 import com.ozcaar.invirtual.draft.dto.create.DraftCreateDTO;
+import com.ozcaar.invirtual.draft.dto.create.DraftPublishDTO;
 import com.ozcaar.invirtual.draft.dto.read.DraftReadDTO;
+import com.ozcaar.invirtual.draft.dto.read.DraftPublishReadDTO;
 import com.ozcaar.invirtual.draft.dto.update.DraftUpdateDTO;
 import com.ozcaar.invirtual.draft.service.DraftService;
+import com.ozcaar.invirtual.draft.service.DraftPublicationService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -34,6 +37,18 @@ import lombok.RequiredArgsConstructor;
 public class DraftController {
 
     private final DraftService draftService;
+    private final DraftPublicationService draftPublicationService;
+
+    @PostMapping("/publish")
+    @Operation(summary = "Publicar el borrador persistido",
+        description = "Deshabilitado por defecto. Solo configuration: {} y schemaVersion: 1. Modalidad DEMO o ENTITLEMENT explícita. "
+                + "201 al crear; 200 para reintentos idénticos; 409 para conflictos o PAYMENT_REQUIRED; 503 si está deshabilitado. "
+                + "Guarda snapshots independientes; no interpreta funciones premium ni garantiza renderización. No inicia Checkout.")
+    public ResponseEntity<DraftPublishReadDTO> publish(@Valid @RequestBody DraftPublishDTO dto) {
+        DraftPublishReadDTO result = draftPublicationService.publish(dto);
+        if (result.replayed()) return ResponseEntity.ok(result);
+        return ResponseEntity.created(URI.create("/invitation/" + result.invitationUuid())).body(result);
+    }
 
     @PostMapping
     @Operation(summary = "Crear borrador", description = "Requiere un plan. Devuelve 409 si ya existe un borrador.")

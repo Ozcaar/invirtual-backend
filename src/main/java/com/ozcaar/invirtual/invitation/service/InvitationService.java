@@ -9,8 +9,11 @@ import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import com.ozcaar.invirtual.auth.service.AuthService;
+import com.ozcaar.invirtual.draft.exception.DraftPublicationException;
 import com.ozcaar.invirtual.common.exception.global.AlreadyExistsException;
 import com.ozcaar.invirtual.common.exception.global.GlobalBadRequestException;
 import com.ozcaar.invirtual.common.exception.global.NotFoundException;
@@ -41,6 +44,9 @@ public class InvitationService {
     private final CreationContextService creationContextService;
     private final EntitlementService entitlementService;
 
+    @Value("${app.draft-publication.enabled:false}")
+    private boolean draftPublicationEnabled;
+
     public static String toSlug(String input) {
         if (input == null) {
             return "";
@@ -68,6 +74,11 @@ public class InvitationService {
     @SuppressWarnings("null")
     @Transactional
     public InvitationReadDTO createInvitation(InvitationCreateDTO dto) {
+
+        if (draftPublicationEnabled) {
+            throw new DraftPublicationException(HttpStatus.GONE, "LEGACY_CREATION_DISABLED",
+                    "La creación directa fue retirada. Publica el borrador mediante /api/draft/publish.");
+        }
 
         final LocalDateTime now = LocalDateTime.now();
 

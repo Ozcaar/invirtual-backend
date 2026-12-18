@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.ozcaar.invirtual.draft.exception.DraftPublicationException;
 
 @Slf4j
 @ControllerAdvice
@@ -43,6 +44,11 @@ public class GlobalExceptionHandler {
     }
 
     // ---------- Custom domain exceptions ----------
+    @ExceptionHandler(DraftPublicationException.class)
+    public ResponseEntity<ApiError> handleDraftPublication(DraftPublicationException ex) {
+        return build(ex.getStatus(), ex.getReason(), ex.getMessage());
+    }
+
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(NotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", defaultIfBlank(ex.getMessage(), "No encontrado."));
