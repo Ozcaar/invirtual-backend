@@ -1,9 +1,13 @@
 package com.ozcaar.invirtual.order.model;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.ozcaar.invirtual.billing.model.CheckoutAttemptModel;
 
 import jakarta.persistence.Column;
@@ -17,6 +21,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "orders")
@@ -28,6 +34,10 @@ public class OrderModel {
 
     public enum FulfillmentStatus {
         PENDING, FULFILLED, REQUIRES_REVIEW, RESOLVED
+    }
+
+    public enum ResolutionCode {
+        REFUNDED, NO_COST
     }
 
     @Id
@@ -69,6 +79,28 @@ public class OrderModel {
 
     @Column(name = "fulfillment_reason", length = 80)
     private String fulfillmentReason;
+
+    @Getter @Setter
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "stripe_line_items_snapshot", columnDefinition = "jsonb")
+    private JsonNode stripeLineItemsSnapshot;
+
+    @Getter @Setter
+    @Enumerated(EnumType.STRING)
+    @Column(name = "resolution_code", length = 30)
+    private ResolutionCode resolutionCode;
+
+    @Getter @Setter
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
+    @Getter @Setter
+    @Column(name = "resolved_by_user_id")
+    private Integer resolvedByUserId;
+
+    @Getter @Setter
+    @Column(name = "stripe_refund_id", length = 120, unique = true)
+    private String stripeRefundId;
 
     @CreationTimestamp
     private java.time.Instant createdAt;

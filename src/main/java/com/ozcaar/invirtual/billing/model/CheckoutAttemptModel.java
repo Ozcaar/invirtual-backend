@@ -93,6 +93,15 @@ public class CheckoutAttemptModel {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(name = "abandoned_at")
+    private Instant abandonedAt;
+
+    @Column(name = "abandoned_by_user_id")
+    private Integer abandonedByUserId;
+
+    @Column(name = "abandonment_reason", length = 240)
+    private String abandonmentReason;
+
     @Version
     @Column(nullable = false)
     private Long version;

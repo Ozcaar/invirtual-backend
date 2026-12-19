@@ -18,6 +18,9 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ozcaar.invirtual.billing.model.CheckoutAttemptModel;
 import com.ozcaar.invirtual.billing.model.CheckoutAttemptModel.Status;
 import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
@@ -38,10 +41,13 @@ import com.ozcaar.invirtual.plan.enums.EnvironmentEnum;
 import com.ozcaar.invirtual.user.model.UserModel;
 import com.ozcaar.invirtual.user.repository.UserRepository;
 import com.stripe.exception.StripeException;
+import com.stripe.model.Charge;
 import com.stripe.model.LineItem;
 import com.stripe.model.LineItemCollection;
 import com.stripe.model.PaymentIntent;
+import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
+import com.stripe.param.RefundListParams;
 import com.stripe.param.checkout.SessionRetrieveParams;
 
 import jakarta.persistence.EntityManager;
@@ -76,14 +82,25 @@ public class DraftCheckoutFulfillmentService {
     }
 
     public void fulfill(String stripeSessionId, String eventAttemptId) {
-        checkoutService.requireEnabled();
+        if (eventAttemptId == null || eventAttemptId.isBlank()) {
+            throw unconfirmed("El evento no identifica el intento de Checkout.");
+        }
+        processPurchase(stripeSessionId, eventAttemptId, false);
+    }
+
+    public void reconcile(String stripeSessionId) {
+        processPurchase(stripeSessionId, null, true);
+    }
+
+    private void processPurchase(String stripeSessionId, String eventAttemptId, boolean adminRetry) {
         Session session = retrieveCompletedSession(stripeSessionId);
         UUID attemptId = identifyAttempt(session, eventAttemptId);
+        String refundIssue = pendingRefundIssue(session);
 
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         // Commit the purchase before any publication writes.
-        Delivery delivery = transactions.execute(tx -> registerPurchase(attemptId, session));
+        Delivery delivery = transactions.execute(tx -> registerPurchase(attemptId, session, adminRetry, refundIssue));
         if (delivery == null) return;
 
         try {
@@ -101,21 +118,26 @@ public class DraftCheckoutFulfillmentService {
         }
     }
 
-    private Session retrieveCompletedSession(String stripeSessionId) {
+    Session retrieveCompletedSession(String stripeSessionId) {
         if (stripeSessionId == null || stripeSessionId.isBlank()) {
             throw new DraftPublicationException(HttpStatus.BAD_REQUEST, "CHECKOUT_SESSION_INVALID",
                     "El evento de Stripe no identifica una sesión de Checkout.");
         }
         SessionRetrieveParams parameters = SessionRetrieveParams.builder()
                 .addExpand("line_items")
-                .addExpand("payment_intent")
+                .addExpand("payment_intent.latest_charge")
                 .build();
         try {
-            Session session = Session.retrieve(stripeSessionId, parameters, checkoutService.stripeOptions());
-            if (!stripeSessionId.equals(session.getId()) || !Boolean.FALSE.equals(session.getLivemode())
+            var options = checkoutService.stripeOptions();
+            Session session = Session.retrieve(stripeSessionId, parameters, options);
+            if (!stripeSessionId.equals(session.getId())
+                    || !Boolean.valueOf(checkoutService.stripeEnvironment() == EnvironmentEnum.LIVE).equals(session.getLivemode())
                     || !"payment".equals(session.getMode()) || !"complete".equals(session.getStatus())
                     || !("paid".equals(session.getPaymentStatus()) || "no_payment_required".equals(session.getPaymentStatus()))) {
-                throw unconfirmed("Stripe no confirmó una compra de prueba completada.");
+                throw unconfirmed("Stripe no confirmó una compra completada en el entorno configurado.");
+            }
+            if (session.getLineItems() != null && Boolean.TRUE.equals(session.getLineItems().getHasMore())) {
+                session.setLineItems(session.listLineItems(Map.of("limit", 100), options));
             }
             return session;
         } catch (StripeException ex) {
@@ -125,28 +147,26 @@ public class DraftCheckoutFulfillmentService {
         }
     }
 
-    private UUID identifyAttempt(Session session, String eventAttemptId) {
+    UUID identifyAttempt(Session session, String eventAttemptId) {
         Map<String, String> metadata = session.getMetadata();
-        if (eventAttemptId == null || metadata == null
-                || !eventAttemptId.equals(metadata.get(DRAFT_CHECKOUT_ATTEMPT_KEY))
-                || !eventAttemptId.equals(session.getClientReferenceId())) {
+        String stripeAttemptId = metadata == null ? null : metadata.get(DRAFT_CHECKOUT_ATTEMPT_KEY);
+        if (stripeAttemptId == null || !stripeAttemptId.equals(session.getClientReferenceId())
+                || (eventAttemptId != null && !eventAttemptId.equals(stripeAttemptId))) {
             throw unconfirmed("No se pudo asociar la sesión de Stripe a su intento.");
         }
         try {
-            return UUID.fromString(eventAttemptId);
+            return UUID.fromString(stripeAttemptId);
         } catch (IllegalArgumentException ex) {
             throw unconfirmed("La sesión de Stripe contiene un intento inválido.");
         }
     }
 
-    private Delivery registerPurchase(UUID attemptId, Session session) {
+    private Delivery registerPurchase(UUID attemptId, Session session, boolean adminRetry, String refundIssue) {
         CheckoutAttemptModel attempt = attemptRepository.findById(attemptId)
                 .orElseThrow(() -> unconfirmed("No se encontró el intento asociado a la compra."));
         UserModel user = lockUser(attempt.getUser().getUserId());
         entityManager.refresh(attempt, LockModeType.PESSIMISTIC_WRITE);
-        if (attempt.getEnvironment() != EnvironmentEnum.TEST) {
-            throw unconfirmed("El entorno del intento no coincide con el evento de prueba.");
-        }
+        checkoutService.requireStripeEnvironment(attempt);
 
         OrderModel order = orderRepository.findByStripeSessionId(session.getId()).orElse(null);
         if (order != null) {
@@ -156,7 +176,12 @@ public class DraftCheckoutFulfillmentService {
                 log.warn("Stripe order {} has a conflicting owner or attempt for session {}", order.getId(), session.getId());
                 throw unconfirmed("La compra ya está asociada a otro usuario o intento.");
             }
-            if (order.getFulfillmentStatus() != null && order.getFulfillmentStatus() != FulfillmentStatus.PENDING) {
+            if (order.getFulfillmentStatus() == FulfillmentStatus.FULFILLED
+                    || order.getFulfillmentStatus() == FulfillmentStatus.RESOLVED) {
+                return null;
+            }
+            if (order.getFulfillmentStatus() == FulfillmentStatus.REQUIRES_REVIEW && !adminRetry) {
+                if (order.getStripeLineItemsSnapshot() == null) order.setStripeLineItemsSnapshot(lineItemsSnapshot(session));
                 return null;
             }
         }
@@ -165,11 +190,16 @@ public class DraftCheckoutFulfillmentService {
         boolean sameDraft = attempt.getDraftId().toString().equals(session.getMetadata().get("draftId"))
                 && Long.toString(attempt.getDraftVersion()).equals(session.getMetadata().get("draftVersion"));
         String reason = sameDraft ? verificationIssue(attempt, session, kind) : "CHECKOUT_DRAFT_MISMATCH";
+        boolean matchesRequest = reason == null;
+        if (matchesRequest && kind == PaymentKind.MONETARY) {
+            reason = chargeIssue(session, session.getPaymentIntentObject());
+            if (reason == null) reason = refundIssue;
+        }
         boolean pending = attempt.getStatus() == Status.CREATING || attempt.getStatus() == Status.OPEN
                 || attempt.getStatus() == Status.PAID_PENDING;
 
         // A signed event can arrive before creation stored the session id.
-        if (attempt.getStripeSessionId() == null && pending && reason == null) {
+        if (attempt.getStripeSessionId() == null && pending && matchesRequest) {
             attempt.setStripeSessionId(session.getId());
             if (session.getExpiresAt() != null) attempt.setExpiresAt(Instant.ofEpochSecond(session.getExpiresAt()));
         }
@@ -199,8 +229,10 @@ public class DraftCheckoutFulfillmentService {
             order.setPaymentKind(kind);
         }
         order.setCheckoutAttempt(attempt);
+        order.setStripeLineItemsSnapshot(lineItemsSnapshot(session));
         if (reason == null) {
             order.setFulfillmentStatus(FulfillmentStatus.PENDING);
+            order.setFulfillmentReason(null);
         } else {
             requireReview(order, reason);
         }
@@ -208,7 +240,7 @@ public class DraftCheckoutFulfillmentService {
         return reason == null ? new Delivery(user.getUserId(), attemptId, order.getId()) : null;
     }
 
-    private PaymentKind paymentKind(CheckoutAttemptModel attempt, Session session) {
+    PaymentKind paymentKind(CheckoutAttemptModel attempt, Session session) {
         Long total = session.getAmountTotal();
         if (total != null && total > 0 && "paid".equals(session.getPaymentStatus())) return PaymentKind.MONETARY;
         Long subtotal = session.getAmountSubtotal();
@@ -241,13 +273,63 @@ public class DraftCheckoutFulfillmentService {
         if (kind == null) return "CHECKOUT_PAYMENT_MISMATCH";
         if (kind == PaymentKind.MONETARY) {
             PaymentIntent payment = session.getPaymentIntentObject();
-            if (payment == null || !Boolean.FALSE.equals(payment.getLivemode()) || !"succeeded".equals(payment.getStatus())
+            if (payment == null || !session.getLivemode().equals(payment.getLivemode()) || !"succeeded".equals(payment.getStatus())
                     || !attempt.getCurrency().equalsIgnoreCase(payment.getCurrency())
                     || !session.getAmountTotal().equals(payment.getAmountReceived())) {
                 return "CHECKOUT_PAYMENT_MISMATCH";
             }
         }
         return null;
+    }
+
+    private String chargeIssue(Session session, PaymentIntent payment) {
+        Charge charge = payment.getLatestChargeObject();
+        if (charge == null || !payment.getId().equals(charge.getPaymentIntent())
+                || !session.getLivemode().equals(charge.getLivemode())
+                || !Boolean.TRUE.equals(charge.getCaptured())
+                || !session.getAmountTotal().equals(charge.getAmountCaptured())
+                || !session.getCurrency().equalsIgnoreCase(charge.getCurrency())
+                || charge.getDisputed() == null || charge.getAmountRefunded() == null || charge.getRefunded() == null) {
+            return "CHECKOUT_CHARGE_UNCONFIRMED";
+        }
+        if (charge.getDisputed()) return "CHECKOUT_CHARGE_DISPUTED";
+        if (charge.getRefunded() || charge.getAmountRefunded() > 0) return "CHECKOUT_CHARGE_REFUNDED";
+        return null;
+    }
+
+    private String pendingRefundIssue(Session session) {
+        PaymentIntent payment = session.getPaymentIntentObject();
+        if (payment == null || payment.getId() == null || session.getAmountTotal() == null
+                || session.getCurrency() == null || chargeIssue(session, payment) != null) return null;
+        try {
+            var request = RefundListParams.builder().setPaymentIntent(payment.getId()).setLimit(100L).build();
+            for (Refund refund : Refund.list(request, checkoutService.stripeOptions()).autoPagingIterable()) {
+                String status = refund.getStatus();
+                if ("succeeded".equals(status)) return "CHECKOUT_CHARGE_REFUNDED";
+                if (!"failed".equals(status) && !"canceled".equals(status)) return "CHECKOUT_REFUND_PENDING";
+            }
+            return null;
+        } catch (StripeException ex) {
+            log.warn("Stripe refund verification failed for session {} (status={}, code={})",
+                    session.getId(), ex.getStatusCode(), ex.getCode());
+            throw unconfirmed("No se pudieron verificar los reembolsos de la compra.");
+        }
+    }
+
+    private JsonNode lineItemsSnapshot(Session session) {
+        LineItemCollection lines = session.getLineItems();
+        if (lines == null || lines.getData() == null) return null;
+        ObjectNode snapshot = JsonNodeFactory.instance.objectNode();
+        snapshot.put("complete", Boolean.FALSE.equals(lines.getHasMore()));
+        ArrayNode items = snapshot.putArray("items");
+        for (LineItem line : lines.getData()) {
+            items.addObject()
+                    .put("priceId", line.getPrice() == null ? null : line.getPrice().getId())
+                    .put("quantity", line.getQuantity())
+                    .put("amountTotal", line.getAmountTotal())
+                    .put("currency", line.getCurrency());
+        }
+        return snapshot;
     }
 
     private boolean matchingDiscount(CheckoutAttemptModel attempt, Session session) {

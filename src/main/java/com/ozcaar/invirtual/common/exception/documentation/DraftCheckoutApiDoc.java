@@ -24,7 +24,8 @@ public interface DraftCheckoutApiDoc {
             pendiente para la misma versión, reutiliza sus parámetros originales. Para cambiar la moneda o promoción,
             cancela primero el intento abierto. Acepta tarjeta y descuentos del catálogo aplicados por el servidor.
 
-            Requiere autenticación, app.draft-checkout.enabled=true, entorno TEST y una clave Stripe de prueba.
+            Requiere autenticación, app.draft-checkout.enabled=true y una clave compatible con el entorno de Stripe.
+            En LIVE también requiere habilitar la publicación de borradores y retirar las ventas del Checkout anterior.
             El webhook firmado de Stripe procesa la entrega tras verificar la compra.
             """)
     @ApiResponses({
@@ -57,7 +58,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "Stripe rechazó la solicitud o no pudo confirmarse el resultado. Consulta el intento pendiente.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "CHECKOUT_DISABLED. El flujo está deshabilitado o Stripe no está configurado en modo de prueba.",
+        @ApiResponse(responseCode = "503", description = "Ventas pausadas, transición LIVE incompleta o credencial de Stripe incompatible.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -81,7 +82,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "No se pudo comprobar la sesión en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "CHECKOUT_DISABLED. El flujo solo puede habilitarse en modo de prueba.",
+        @ApiResponse(responseCode = "503", description = "La consulta a Stripe requiere configurar el entorno y la credencial del intento.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -106,7 +107,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "No se pudo comprobar la sesión en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "CHECKOUT_DISABLED. El flujo solo puede habilitarse en modo de prueba.",
+        @ApiResponse(responseCode = "503", description = "La consulta a Stripe requiere configurar el entorno y la credencial del intento.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -116,10 +117,11 @@ public interface DraftCheckoutApiDoc {
     @Operation(summary = "Cancelar un intento de Checkout",
         description = """
             Expira la sesión en Stripe y conserva el borrador. Para un intento sin sesión guardada, utiliza la misma
-            solicitud idempotente antes de cancelar. Volver mediante la URL de cancelación de Stripe no cancela el intento por sí solo.
+            solicitud idempotente antes de cancelar cuando las ventas están habilitadas. Con ventas pausadas, un intento sin sesión
+            confirmada requiere conciliación. La cancelación se solicita en este endpoint después de volver desde Stripe.
             """)
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Intento cancelado, ya expirado o rechazado sin sesión. Respuesta idempotente.",
+        @ApiResponse(responseCode = "200", description = "Intento cancelado, expirado, resuelto o rechazado sin sesión. Respuesta idempotente.",
             headers = @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DraftCheckoutReadDTO.class))),
         @ApiResponse(responseCode = "400", description = "Identificador del intento inválido",
@@ -133,7 +135,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "No se pudo confirmar la cancelación en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "CHECKOUT_DISABLED. El flujo solo puede habilitarse en modo de prueba.",
+        @ApiResponse(responseCode = "503", description = "La cancelación en Stripe requiere configurar el entorno y la credencial del intento.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))

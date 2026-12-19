@@ -82,6 +82,12 @@ public class DraftCheckoutService {
     @Value("${app.draft-checkout.enabled:false}")
     private boolean enabled;
 
+    @Value("${app.draft-publication.enabled:false}")
+    private boolean publicationEnabled;
+
+    @Value("${app.legacy-checkout.enabled:true}")
+    private boolean legacyCheckoutEnabled;
+
     public record Started(DraftCheckoutReadDTO checkout, boolean created) {
     }
 
@@ -89,6 +95,8 @@ public class DraftCheckoutService {
     }
 
     public Started start(DraftCheckoutCreateDTO request) {
+        requireNewSales();
+        stripeOptions();
         Integer userId = currentUserId();
         Reservation reservation = transactions.execute(tx -> reserve(userId, request));
         CheckoutAttemptModel attempt = ensureSession(userId, reservation.attempt());
@@ -107,7 +115,12 @@ public class DraftCheckoutService {
 
     public DraftCheckoutReadDTO cancel(UUID attemptId) {
         Integer userId = currentUserId();
-        CheckoutAttemptModel attempt = ensureSession(userId, requireAttempt(userId, attemptId));
+        CheckoutAttemptModel attempt = requireAttempt(userId, attemptId);
+        if (attempt.getStatus() == Status.CREATING && attempt.getStripeSessionId() == null && !newSalesEnabled()) {
+            throw failure(HttpStatus.CONFLICT, "CHECKOUT_RECONCILIATION_REQUIRED",
+                    "La sesión no está confirmada. Se requiere conciliación mientras las ventas están pausadas.");
+        }
+        attempt = ensureSession(userId, attempt);
         if (attempt.getStripeSessionId() == null || !canObserve(attempt) || attempt.getStatus() == Status.PAID_PENDING) {
             return cancellationResult(toDto(attempt, null, null));
         }
@@ -135,6 +148,7 @@ public class DraftCheckoutService {
         Optional<CheckoutAttemptModel> pending = attemptRepository.findPendingByUserId(userId);
         if (pending.isPresent()) {
             CheckoutAttemptModel attempt = pending.get();
+            requireStripeEnvironment(attempt);
             if (!attempt.getDraftId().equals(request.draftId()) || attempt.getDraftVersion() != request.version()) {
                 throw failure(HttpStatus.CONFLICT, "CHECKOUT_IN_PROGRESS",
                         "Recupera el Checkout de la versión original antes de iniciar otro.");
@@ -161,7 +175,7 @@ public class DraftCheckoutService {
         String currency = request.currency() == null ? stripeProperties.getDefaultCurrency() : request.currency();
         currency = currency.toUpperCase(Locale.ROOT);
         String promoCode = request.promoCode();
-        ResolvedCheckout price = priceResolver.resolve(plan.getCode(), EnvironmentEnum.TEST, currency, BillingTypeEnum.ONE_TIME, promoCode);
+        ResolvedCheckout price = priceResolver.resolve(plan.getCode(), stripeEnvironment(), currency, BillingTypeEnum.ONE_TIME, promoCode);
         if (promoCode != null && !promoCode.isBlank() && price.discountToApply().isEmpty()) {
             throw failure(HttpStatus.BAD_REQUEST, "INVALID_PROMO_CODE", "El código promocional no está disponible para este plan.");
         }
@@ -177,7 +191,7 @@ public class DraftCheckoutService {
         attempt.setDurationDays(plan.getDurationDays());
         attempt.setStripePriceId(price.stripePriceIdToCharge());
         attempt.setCurrency(currency);
-        attempt.setEnvironment(EnvironmentEnum.TEST);
+        attempt.setEnvironment(stripeEnvironment());
         attempt.setRequestParameters(checkoutParameters(attempt, price));
         // Commit the attempt and its exact parameters before making any Stripe request.
         return new Reservation(attemptRepository.saveAndFlush(attempt), true);
@@ -219,6 +233,8 @@ public class DraftCheckoutService {
 
     private CheckoutAttemptModel ensureSession(Integer userId, CheckoutAttemptModel attempt) {
         if (attempt.getStatus() != Status.CREATING || attempt.getStripeSessionId() != null) return attempt;
+        requireNewSales();
+        requireStripeEnvironment(attempt);
         if (!Instant.now().isBefore(attempt.getCreatedAt().plus(CREATION_RETRY_WINDOW))) {
             throw failure(HttpStatus.CONFLICT, "CHECKOUT_RECONCILIATION_REQUIRED",
                     "El intento necesita revisión antes de volver a crear una sesión.");
@@ -263,6 +279,7 @@ public class DraftCheckoutService {
     }
 
     private Session retrieveSession(CheckoutAttemptModel attempt) {
+        requireStripeEnvironment(attempt);
         try {
             Session session = Session.retrieve(attempt.getStripeSessionId(), stripeOptions());
             verifySession(attempt, session);
@@ -314,7 +331,8 @@ public class DraftCheckoutService {
 
     private void verifySession(CheckoutAttemptModel attempt, Session session) {
         String id = attempt.getId().toString();
-        if (!Boolean.FALSE.equals(session.getLivemode()) || !"payment".equals(session.getMode())
+        if (!Boolean.valueOf(attempt.getEnvironment() == EnvironmentEnum.LIVE).equals(session.getLivemode())
+                || !"payment".equals(session.getMode())
                 || session.getId() == null || !id.equals(session.getClientReferenceId())
                 || session.getMetadata() == null || !id.equals(session.getMetadata().get(DRAFT_CHECKOUT_ATTEMPT_KEY))
                 || (attempt.getStripeSessionId() != null && !attempt.getStripeSessionId().equals(session.getId()))) {
@@ -324,8 +342,8 @@ public class DraftCheckoutService {
 
     private DraftCheckoutReadDTO cancellationResult(DraftCheckoutReadDTO current) {
         return switch (current.status()) {
-            case CANCELLED, EXPIRED, FAILED -> current;
-            case PAID_PENDING, FULFILLED, RESOLVED -> throw failure(HttpStatus.CONFLICT, "CHECKOUT_ALREADY_COMPLETED",
+            case CANCELLED, EXPIRED, FAILED, RESOLVED -> current;
+            case PAID_PENDING, FULFILLED -> throw failure(HttpStatus.CONFLICT, "CHECKOUT_ALREADY_COMPLETED",
                     "Stripe ya completó la compra. La cancelación no modifica el borrador ni la orden.");
             case CREATING, OPEN -> throw stripeUnconfirmed("Stripe no confirmó la cancelación.");
         };
@@ -351,21 +369,41 @@ public class DraftCheckoutService {
     }
 
     private Integer currentUserId() {
-        requireEnabled();
         return authService.getUserFromToken().map(UserModel::getUserId)
                 .orElseThrow(() -> failure(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Usuario no registrado."));
     }
 
-    void requireEnabled() {
-        String key = stripeProperties.getSecretKey();
-        if (!enabled || stripeProperties.getEnvironment() != EnvironmentEnum.TEST || key == null
-                || !(key.startsWith("sk_test_") || key.startsWith("rk_test_"))) {
-            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "CHECKOUT_DISABLED", "Checkout de borradores solo está habilitado en pruebas.");
+    private boolean newSalesEnabled() {
+        return enabled && (stripeEnvironment() == EnvironmentEnum.TEST || (publicationEnabled && !legacyCheckoutEnabled));
+    }
+
+    private void requireNewSales() {
+        if (!newSalesEnabled()) {
+            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "CHECKOUT_DISABLED", "Las nuevas ventas de Checkout están pausadas.");
+        }
+    }
+
+    EnvironmentEnum stripeEnvironment() {
+        return stripeProperties.getEnvironment();
+    }
+
+    void requireStripeEnvironment(CheckoutAttemptModel attempt) {
+        if (attempt.getEnvironment() != stripeEnvironment()) {
+            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "CHECKOUT_STRIPE_UNAVAILABLE",
+                    "El entorno de Stripe configurado no corresponde al intento.");
         }
     }
 
     RequestOptions stripeOptions() {
-        return RequestOptions.builder().setApiKey(stripeProperties.getSecretKey()).build();
+        String key = stripeProperties.getSecretKey();
+        EnvironmentEnum environment = stripeEnvironment();
+        String mode = environment == EnvironmentEnum.LIVE ? "live" : "test";
+        if (environment == null || key == null
+                || !(key.startsWith("sk_" + mode + "_") || key.startsWith("rk_" + mode + "_"))) {
+            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "CHECKOUT_STRIPE_UNAVAILABLE",
+                    "La credencial de Stripe no corresponde al entorno configurado.");
+        }
+        return RequestOptions.builder().setApiKey(key).build();
     }
 
     private Instant expiresAt(Session session) {
