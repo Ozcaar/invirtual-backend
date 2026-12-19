@@ -4,16 +4,31 @@ import java.util.UUID;
 
 import org.hibernate.annotations.CreationTimestamp;
 
+import com.ozcaar.invirtual.billing.model.CheckoutAttemptModel;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "orders")
 public class OrderModel {
+
+    public enum PaymentKind {
+        MONETARY, NO_COST_DISCOUNT
+    }
+
+    public enum FulfillmentStatus {
+        PENDING, FULFILLED, REQUIRES_REVIEW, RESOLVED
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
@@ -39,6 +54,21 @@ public class OrderModel {
 
     @Column(name = "status", nullable = false, length = 30)
     private String status; // PAID, etc.
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "checkout_attempt_id")
+    private CheckoutAttemptModel checkoutAttempt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_kind", length = 30)
+    private PaymentKind paymentKind;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fulfillment_status", length = 30)
+    private FulfillmentStatus fulfillmentStatus;
+
+    @Column(name = "fulfillment_reason", length = 80)
+    private String fulfillmentReason;
 
     @CreationTimestamp
     private java.time.Instant createdAt;
@@ -107,6 +137,38 @@ public class OrderModel {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public CheckoutAttemptModel getCheckoutAttempt() {
+        return checkoutAttempt;
+    }
+
+    public void setCheckoutAttempt(CheckoutAttemptModel checkoutAttempt) {
+        this.checkoutAttempt = checkoutAttempt;
+    }
+
+    public PaymentKind getPaymentKind() {
+        return paymentKind;
+    }
+
+    public void setPaymentKind(PaymentKind paymentKind) {
+        this.paymentKind = paymentKind;
+    }
+
+    public FulfillmentStatus getFulfillmentStatus() {
+        return fulfillmentStatus;
+    }
+
+    public void setFulfillmentStatus(FulfillmentStatus fulfillmentStatus) {
+        this.fulfillmentStatus = fulfillmentStatus;
+    }
+
+    public String getFulfillmentReason() {
+        return fulfillmentReason;
+    }
+
+    public void setFulfillmentReason(String fulfillmentReason) {
+        this.fulfillmentReason = fulfillmentReason;
     }
 
     public java.time.Instant getCreatedAt() {
