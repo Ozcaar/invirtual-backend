@@ -3,7 +3,11 @@ package com.ozcaar.invirtual.billing.service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ozcaar.invirtual.common.exception.global.GlobalBadRequestException;
+import com.ozcaar.invirtual.draft.service.DraftCheckoutFulfillmentService;
 import com.ozcaar.invirtual.order.service.OrderService;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
@@ -24,6 +28,8 @@ public class StripeService {
     private String endpointSecret;
 
     private final OrderService orderService;
+    private final DraftCheckoutFulfillmentService draftCheckoutFulfillmentService;
+    private final ObjectMapper mapper;
 
     // Validate payment and activate plan for user
     public void handleStripeWebhook(String payload, String sigHeader) {
@@ -40,15 +46,23 @@ public class StripeService {
         }
 
         if ("checkout.session.completed".equals(event.getType())) {
-            Session session = (Session) event.getDataObjectDeserializer()
-                    .getObject()
-                    .orElse(null);
-
-            if (session == null)
+            var data = event.getDataObjectDeserializer();
+            Session session = data.getObject().filter(Session.class::isInstance).map(Session.class::cast).orElse(null);
+            if (session == null) {
+                // Older event snapshots may use a different Stripe API version. The data is signed,
+                // and the fulfillment service only uses these identifiers to fetch the current session.
+                JsonNode snapshot = readSessionSnapshot(data.getRawJson());
+                JsonNode metadata = snapshot.path("metadata");
+                if (metadata.has(DRAFT_CHECKOUT_ATTEMPT_KEY)) {
+                    draftCheckoutFulfillmentService.fulfill(snapshot.path("id").asText(null),
+                            metadata.path(DRAFT_CHECKOUT_ATTEMPT_KEY).asText(null));
+                    return;
+                }
                 throw new GlobalBadRequestException("Session nula.");
+            }
 
             if (session.getMetadata() != null && session.getMetadata().containsKey(DRAFT_CHECKOUT_ATTEMPT_KEY)) {
-                // Draft Checkout fulfillment is a separate flow and is not enabled yet.
+                draftCheckoutFulfillmentService.fulfill(session.getId(), session.getMetadata().get(DRAFT_CHECKOUT_ATTEMPT_KEY));
                 return;
             }
 
@@ -67,5 +81,15 @@ public class StripeService {
             // Ignore other event types for now
             // log.info("Evento de Stripe recibido pero no manejado: {}", event.getType());
         }
+    }
+
+    private JsonNode readSessionSnapshot(String rawJson) {
+        try {
+            JsonNode session = rawJson == null ? null : mapper.readTree(rawJson);
+            if (session != null && session.isObject()) return session;
+        } catch (JsonProcessingException ex) {
+            log.warn("Stripe Checkout event did not contain a readable session snapshot");
+        }
+        throw new GlobalBadRequestException("Session nula.");
     }
 }

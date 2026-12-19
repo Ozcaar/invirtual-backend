@@ -85,14 +85,10 @@ public class DraftPublicationService {
             throw conflict("CHECKOUT_IN_PROGRESS", "Resuelve el Checkout pendiente antes de publicar el borrador.");
         }
         validateForPublication(draft, user);
-        String name = draft.getName().trim();
-        String slug = InvitationService.toSlug(draft.getSlugUrl());
 
         EntitlementModel entitlement = null;
-        int durationDays;
         if (request.mode() == Mode.DEMO) {
             if (!draft.getPlan().isActive()) throw invalid("PLAN_INACTIVE", "No se puede publicar una demo sobre un plan inactivo.");
-            durationDays = DemoInvitationPolicy.DURATION_DAYS;
         } else {
             entitlement = entitlementRepository.findAvailableForUpdate(user.getSupabaseId(), Pageable.unpaged())
                     .stream().findFirst().orElse(null);
@@ -101,7 +97,6 @@ public class DraftPublicationService {
                 throw conflict("PAYMENT_REQUIRED", "Necesitas adquirir un derecho para publicar este evento. No se inició ningún pago.");
             }
             validateEntitlement(entitlement, draft);
-            durationDays = entitlement.getDurationDays();
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -110,9 +105,13 @@ public class DraftPublicationService {
             throw conflict("DEMO_NOT_ELIGIBLE", "Ya tienes otra demostración activa y vigente.");
         }
 
+        return toDto(persistPublication(draft, user, entitlement, now), false);
+    }
+
+    InvitationModel persistPublication(DraftModel draft, UserModel user, EntitlementModel entitlement, LocalDateTime now) {
         InvitationModel invitation = new InvitationModel();
-        invitation.setName(name);
-        invitation.setSlugUrl(slug);
+        invitation.setName(draft.getName().trim());
+        invitation.setSlugUrl(InvitationService.toSlug(draft.getSlugUrl()));
         invitation.setInvitationTypeId(draft.getInvitationType());
         invitation.setSourceDraftUuid(draft.getId());
         invitation.setSourceDraftVersion(draft.getVersion());
@@ -123,14 +122,14 @@ public class DraftPublicationService {
         invitation.setSchemaVersion(draft.getSchemaVersion());
         invitation.setCreationDate(now);
         invitation.setActive(true);
-        if (request.mode() == Mode.DEMO) {
+        if (entitlement == null) {
             new DemoInvitationPolicy(now).apply(invitation);
         } else {
             new EntitlementInvitationPolicy(entitlement, now).apply(invitation);
         }
         ObjectNode capabilities = JsonNodeFactory.instance.objectNode();
         capabilities.put("maxPeople", invitation.getMaxPeople());
-        capabilities.put("durationDays", durationDays);
+        capabilities.put("durationDays", entitlement == null ? DemoInvitationPolicy.DURATION_DAYS : entitlement.getDurationDays());
         invitation.setCapabilitiesSnapshot(capabilities);
 
         // Persist the invitation before linking or consuming its entitlement.
@@ -143,7 +142,7 @@ public class DraftPublicationService {
         if (entitlement != null) entitlementService.consume(entitlement, invitation, now);
         draftRepository.delete(draft);
         draftRepository.flush();
-        return toDto(invitation, false);
+        return invitation;
     }
 
     void validateForPublication(DraftModel draft, UserModel user) {

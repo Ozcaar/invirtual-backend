@@ -25,7 +25,7 @@ public interface DraftCheckoutApiDoc {
             cancela primero el intento abierto. Acepta tarjeta y descuentos del catálogo aplicados por el servidor.
 
             Requiere autenticación, app.draft-checkout.enabled=true, entorno TEST y una clave Stripe de prueba.
-            La operación no publica la invitación ni emite derechos.
+            El webhook firmado de Stripe procesa la entrega tras verificar la compra.
             """)
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Se registró un intento nuevo",
@@ -65,7 +65,10 @@ public interface DraftCheckoutApiDoc {
     ResponseEntity<DraftCheckoutReadDTO> start(DraftCheckoutCreateDTO dto);
 
     @Operation(summary = "Consultar un intento de Checkout",
-        description = "Consulta un intento propio y comprueba su sesión en Stripe cuando procede. Una compra observada queda pendiente de entrega.")
+        description = """
+            Consulta un intento propio y comprueba su sesión en Stripe cuando procede. fulfillmentStatus refleja la orden
+            persistida y puede indicar REQUIRES_REVIEW si hay un conflicto. invitationUuid se devuelve tras la entrega confirmada.
+            """)
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Estado del intento",
             headers = @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),

@@ -3,6 +3,7 @@ package com.ozcaar.invirtual.entitlement.service;
 import java.time.LocalDateTime;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.ozcaar.invirtual.common.exception.global.ConflictException;
@@ -55,8 +56,15 @@ public class EntitlementService {
         // charged (in case the payment fails)
         // 2) Resolve plan snapshot (maxPeople / durationDays) by priceId in Order
         var snap = planEntitlementResolver.resolveByStripePriceId(order.getStripePriceId());
+        return saveGrant(order, user, snap);
+    }
 
-        // 3) Create Entitlement
+    @Transactional(propagation = Propagation.MANDATORY)
+    public EntitlementModel grantFromCheckout(OrderModel order, UserModel user, EntitlementSnapshot snapshot) {
+        return saveGrant(order, user, snapshot);
+    }
+
+    private EntitlementModel saveGrant(OrderModel order, UserModel user, EntitlementSnapshot snap) {
         EntitlementModel ent = new EntitlementModel();
         ent.setUser(user);
         ent.setOrder(order);
@@ -68,7 +76,6 @@ public class EntitlementService {
         ent.setConsumedAt(null);
         ent.setInvitation(null);
 
-        // 4) Save and return
         return entitlementRepository.save(ent);
     }
 

@@ -31,8 +31,13 @@ import com.ozcaar.invirtual.draft.dto.read.DraftCheckoutReadDTO;
 import com.ozcaar.invirtual.draft.exception.DraftPublicationException;
 import com.ozcaar.invirtual.draft.model.DraftModel;
 import com.ozcaar.invirtual.draft.repository.DraftRepository;
+import com.ozcaar.invirtual.entitlement.model.EntitlementModel;
 import com.ozcaar.invirtual.entitlement.repository.EntitlementRepository;
+import com.ozcaar.invirtual.invitation.model.InvitationModel;
+import com.ozcaar.invirtual.order.model.OrderModel;
+import com.ozcaar.invirtual.order.model.OrderModel.FulfillmentStatus;
 import com.ozcaar.invirtual.order.model.OrderModel.PaymentKind;
+import com.ozcaar.invirtual.order.service.OrderRepository;
 import com.ozcaar.invirtual.plan.enums.EnvironmentEnum;
 import com.ozcaar.invirtual.plan.model.PlanDiscountModel;
 import com.ozcaar.invirtual.plan.model.PlanModel;
@@ -64,6 +69,7 @@ public class DraftCheckoutService {
     private final DraftRepository draftRepository;
     private final CheckoutAttemptRepository attemptRepository;
     private final EntitlementRepository entitlementRepository;
+    private final OrderRepository orderRepository;
     private final DraftPublicationService publicationService;
     private final PriceResolverService priceResolver;
     private final StripeCheckoutProperties stripeProperties;
@@ -249,6 +255,10 @@ public class DraftCheckoutService {
 
     private DraftCheckoutReadDTO refresh(Integer userId, CheckoutAttemptModel attempt) {
         if (attempt.getStripeSessionId() == null || !canObserve(attempt)) return toDto(attempt, null, null);
+        if (attempt.getStatus() == Status.PAID_PENDING) {
+            DraftCheckoutReadDTO persisted = toDto(attempt, null, null);
+            if (persisted.fulfillmentStatus() != null) return persisted;
+        }
         return recordObservation(userId, attempt, retrieveSession(attempt), false);
     }
 
@@ -341,16 +351,20 @@ public class DraftCheckoutService {
     }
 
     private Integer currentUserId() {
+        requireEnabled();
+        return authService.getUserFromToken().map(UserModel::getUserId)
+                .orElseThrow(() -> failure(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Usuario no registrado."));
+    }
+
+    void requireEnabled() {
         String key = stripeProperties.getSecretKey();
         if (!enabled || stripeProperties.getEnvironment() != EnvironmentEnum.TEST || key == null
                 || !(key.startsWith("sk_test_") || key.startsWith("rk_test_"))) {
             throw failure(HttpStatus.SERVICE_UNAVAILABLE, "CHECKOUT_DISABLED", "Checkout de borradores solo está habilitado en pruebas.");
         }
-        return authService.getUserFromToken().map(UserModel::getUserId)
-                .orElseThrow(() -> failure(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Usuario no registrado."));
     }
 
-    private RequestOptions stripeOptions() {
+    RequestOptions stripeOptions() {
         return RequestOptions.builder().setApiKey(stripeProperties.getSecretKey()).build();
     }
 
@@ -359,8 +373,32 @@ public class DraftCheckoutService {
     }
 
     private DraftCheckoutReadDTO toDto(CheckoutAttemptModel attempt, String url, PaymentKind kind) {
-        return new DraftCheckoutReadDTO(attempt.getId(), attempt.getDraftId(), attempt.getDraftVersion(),
-                attempt.getPlanCodeSnapshot(), attempt.getCurrency(), attempt.getStatus(), url, attempt.getExpiresAt(), kind);
+        return transactions.execute(tx -> {
+            OrderModel order = attempt.getStripeSessionId() == null ? null
+                    : orderRepository.findByStripeSessionId(attempt.getStripeSessionId())
+                            .filter(saved -> saved.getCheckoutAttempt() != null
+                                    && attempt.getId().equals(saved.getCheckoutAttempt().getId()))
+                            .orElse(null);
+            FulfillmentStatus fulfillment = order == null ? null : order.getFulfillmentStatus();
+            UUID invitationUuid = fulfillment == FulfillmentStatus.FULFILLED
+                    ? entitlementRepository.findByOrder_Id(order.getId())
+                            .filter(entitlement -> entitlement.getConsumedAt() != null
+                                    && attempt.getUser().getUserId().equals(entitlement.getUser().getUserId()))
+                            .map(EntitlementModel::getInvitation)
+                            .map(InvitationModel::getInvitationUuid)
+                            .orElse(null)
+                    : null;
+            Status status = attempt.getStatus();
+            if (invitationUuid != null) {
+                status = Status.FULFILLED;
+            } else if (fulfillment != null && canObserve(attempt)) {
+                status = Status.PAID_PENDING;
+            }
+            PaymentKind paymentKind = order == null ? kind : order.getPaymentKind();
+            return new DraftCheckoutReadDTO(attempt.getId(), attempt.getDraftId(), attempt.getDraftVersion(),
+                    attempt.getPlanCodeSnapshot(), attempt.getCurrency(), status, status == Status.OPEN ? url : null,
+                    attempt.getExpiresAt(), paymentKind, fulfillment, invitationUuid);
+        });
     }
 
     private DraftPublicationException stripeFailure(CheckoutAttemptModel attempt, StripeException ex) {
