@@ -71,7 +71,7 @@ public interface DraftApiDoc {
             description = "No se encontró el usuario, su borrador, el plan, el tipo de invitación o la plantilla",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "409",
-            description = "El identificador o la versión no coincide con el borrador actual, o el borrador cambió durante la actualización",
+            description = "El identificador o la versión no coincide, el borrador cambió durante la actualización o hay un Checkout pendiente",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -88,7 +88,7 @@ public interface DraftApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "404", description = "No se encontró el usuario autenticado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "409", description = "El borrador actual es otro o cambió durante el descarte",
+        @ApiResponse(responseCode = "409", description = "El borrador actual es otro, cambió durante el descarte o tiene un Checkout pendiente",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -142,6 +142,7 @@ public interface DraftApiDoc {
                 - `ENTITLEMENT_PLAN_MISMATCH`, `ENTITLEMENT_PLAN_UNKNOWN`: el derecho pertenece a otro plan o su plan no puede recuperarse.
                 - `ENTITLEMENT_INVALID`: el derecho no está disponible o sus capacidades no son válidas.
                 - `PAYMENT_REQUIRED`: falta un derecho para el plan activo. No se inicia ningún pago.
+                - `CHECKOUT_IN_PROGRESS`: hay un Checkout pendiente que debe resolverse antes de publicar.
                 """,
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",

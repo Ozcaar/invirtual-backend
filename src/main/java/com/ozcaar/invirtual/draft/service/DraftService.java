@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.ozcaar.invirtual.auth.service.AuthService;
+import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
 import com.ozcaar.invirtual.common.exception.global.ConflictException;
 import com.ozcaar.invirtual.common.exception.global.GlobalBadRequestException;
 import com.ozcaar.invirtual.common.exception.global.NotFoundException;
@@ -42,6 +43,7 @@ import lombok.RequiredArgsConstructor;
 public class DraftService {
 
     private final DraftRepository draftRepository;
+    private final CheckoutAttemptRepository checkoutAttemptRepository;
     private final PlanRepository planRepository;
     private final InvitationTypeRepository invitationTypeRepository;
     private final EntitlementRepository entitlementRepository;
@@ -95,10 +97,12 @@ public class DraftService {
     @Transactional
     public DraftReadDTO update(DraftUpdateDTO dto) {
         UserModel user = currentUser();
-        DraftModel draft = requireDraft(user);
+        DraftModel draft = draftRepository.findCurrentForUpdate(user.getUserId())
+                .orElseThrow(() -> new NotFoundException("No tienes un borrador guardado."));
         if (!Objects.equals(draft.getId(), dto.id()) || !Objects.equals(draft.getVersion(), dto.version())) {
             throw new ConflictException("El borrador cambió. Recupéralo de nuevo antes de guardar.");
         }
+        requireNoPendingCheckout(user);
 
         validateConfiguration(dto.schemaVersion(), dto.configuration());
         Optional<EntitlementModel> entitlement = availableEntitlement(user);
@@ -125,18 +129,25 @@ public class DraftService {
     @Transactional
     public void delete(UUID draftId) {
         UserModel user = currentUser();
-        Optional<DraftModel> current = draftRepository.findByUser_UserId(user.getUserId());
+        Optional<DraftModel> current = draftRepository.findCurrentForUpdate(user.getUserId());
         if (current.isEmpty()) return;
 
         DraftModel draft = current.get();
         if (!Objects.equals(draft.getId(), draftId)) {
             throw new ConflictException("El borrador actual es distinto al que intentas descartar.");
         }
+        requireNoPendingCheckout(user);
         try {
             draftRepository.delete(draft);
             draftRepository.flush();
         } catch (OptimisticLockingFailureException ex) {
             throw new ConflictException("El borrador cambió mientras se descartaba. Recupéralo de nuevo.");
+        }
+    }
+
+    private void requireNoPendingCheckout(UserModel user) {
+        if (checkoutAttemptRepository.findPendingByUserId(user.getUserId()).isPresent()) {
+            throw new ConflictException("Resuelve el Checkout pendiente antes de modificar o descartar el borrador.");
         }
     }
 

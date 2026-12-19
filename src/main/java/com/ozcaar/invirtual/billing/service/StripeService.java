@@ -18,6 +18,8 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class StripeService {
 
+    public static final String DRAFT_CHECKOUT_ATTEMPT_KEY = "draftCheckoutAttemptId";
+
     @Value("${stripe.webhook-secret}")
     private String endpointSecret;
 
@@ -44,6 +46,11 @@ public class StripeService {
 
             if (session == null)
                 throw new GlobalBadRequestException("Session nula.");
+
+            if (session.getMetadata() != null && session.getMetadata().containsKey(DRAFT_CHECKOUT_ATTEMPT_KEY)) {
+                // Draft Checkout fulfillment is a separate flow and is not enabled yet.
+                return;
+            }
 
             if (!"paid".equals(session.getPaymentStatus())) {
                 throw new GlobalBadRequestException("Pago no completado.");

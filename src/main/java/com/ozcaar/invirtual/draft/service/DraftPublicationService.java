@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ozcaar.invirtual.auth.service.AuthService;
+import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
 import com.ozcaar.invirtual.common.model.manytomany.UserInvitationModel;
 import com.ozcaar.invirtual.common.repository.UserInvitationRepository;
 import com.ozcaar.invirtual.draft.dto.create.DraftPublishDTO;
@@ -44,6 +45,7 @@ public class DraftPublicationService {
     private final AuthService authService;
     private final UserRepository userRepository;
     private final DraftRepository draftRepository;
+    private final CheckoutAttemptRepository checkoutAttemptRepository;
     private final InvitationRepository invitationRepository;
     private final UserInvitationRepository userInvitationRepository;
     private final EntitlementRepository entitlementRepository;
@@ -79,15 +81,12 @@ public class DraftPublicationService {
         if (!Objects.equals(draft.getId(), request.draftId()) || !Objects.equals(draft.getVersion(), request.version())) {
             throw conflict("DRAFT_CHANGED", "El borrador cambió. Recupéralo antes de publicar.");
         }
-        validateDraft(draft);
+        if (checkoutAttemptRepository.findPendingByUserId(user.getUserId()).isPresent()) {
+            throw conflict("CHECKOUT_IN_PROGRESS", "Resuelve el Checkout pendiente antes de publicar el borrador.");
+        }
+        validateForPublication(draft, user);
         String name = draft.getName().trim();
         String slug = InvitationService.toSlug(draft.getSlugUrl());
-        if (userInvitationRepository.findByUserSupabaseIdAndInvitationName(user.getSupabaseId(), name).isPresent()) {
-            throw conflict("NAME_IN_USE", "Ya tienes una invitación con ese nombre.");
-        }
-        if (userInvitationRepository.existsByUserSupabaseIdAndInvitationSlugUrl(user.getSupabaseId(), slug)) {
-            throw conflict("SLUG_IN_USE", "El identificador del enlace ya está en uso.");
-        }
 
         EntitlementModel entitlement = null;
         int durationDays;
@@ -147,7 +146,7 @@ public class DraftPublicationService {
         return toDto(invitation, false);
     }
 
-    private void validateDraft(DraftModel draft) {
+    void validateForPublication(DraftModel draft, UserModel user) {
         if (draft.getPlan() == null) throw invalid("PLAN_REQUIRED", "Selecciona un plan.");
         if (draft.getInvitationType() == null) throw invalid("TYPE_REQUIRED", "Selecciona un tipo de evento.");
         if (!draft.getInvitationType().isActive()) throw invalid("TYPE_INACTIVE", "El tipo de evento está desactivado.");
@@ -173,9 +172,15 @@ public class DraftPublicationService {
         if (template.getSchemaVersion() != 1 || initial == null || !initial.isObject()) {
             throw invalid("TEMPLATE_SCHEMA_UNSUPPORTED", "La definición de plantilla no tiene un formato de publicación v1 válido.");
         }
+        if (userInvitationRepository.findByUserSupabaseIdAndInvitationName(user.getSupabaseId(), draft.getName().trim()).isPresent()) {
+            throw conflict("NAME_IN_USE", "Ya tienes una invitación con ese nombre.");
+        }
+        if (userInvitationRepository.existsByUserSupabaseIdAndInvitationSlugUrl(user.getSupabaseId(), slug)) {
+            throw conflict("SLUG_IN_USE", "El identificador del enlace ya está en uso.");
+        }
     }
 
-    private void validateEntitlement(EntitlementModel entitlement, DraftModel draft) {
+    void validateEntitlement(EntitlementModel entitlement, DraftModel draft) {
         if (entitlement.getPlan() == null) throw conflict("ENTITLEMENT_PLAN_UNKNOWN", "El derecho no tiene un plan recuperable. No se ha consumido.");
         if (!entitlement.getPlan().getId().equals(draft.getPlan().getId())) {
             throw conflict("ENTITLEMENT_PLAN_MISMATCH", "El derecho disponible corresponde a otro plan.");
