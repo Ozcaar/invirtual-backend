@@ -27,36 +27,44 @@ import jakarta.validation.Valid;
 public interface InvitationApiDoc {
 
     @Operation(summary = "Consultar capacidades y derechos para crear invitaciones",
-        description = "Requiere autenticación. No reserva ni consume derechos. La elegibilidad para demo solo refleja "
-            + "la ausencia de otra demo activa y vigente; no permite elegir demo explícitamente en el POST actual.")
+        description = "Consulta autenticada del derecho pendiente y de la elegibilidad para demo. "
+            + "El derecho puede ser nulo y un derecho histórico puede tener plan nulo. "
+            + "La elegibilidad para demo se calcula por separado según exista otra demo activa y vigente. "
+            + "La consulta no reserva ni consume derechos.")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "Derecho disponible y elegibilidad para demo",
+        @ApiResponse(responseCode = "200", description = "Derecho pendiente, si existe, y elegibilidad para demo",
             content = @Content(mediaType = "application/json",
                 schema = @Schema(implementation = InvitationCreationContextReadDTO.class))),
         @ApiResponse(responseCode = "401", description = "Credenciales ausentes o inválidas",
-            content = @Content(schema = @Schema(implementation = ApiError.class))),
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "404", description = "Usuario no registrado",
-            content = @Content(schema = @Schema(implementation = ApiError.class)))
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "500", description = "Error interno",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
     })
     ResponseEntity<InvitationCreationContextReadDTO> getCreationContext();
 
     @Operation(summary = "Crear nueva invitación", description = "Creación directa heredada. Devuelve 410 sin escrituras cuando app.draft-publication.enabled=true.")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "201", description = "Registro correcto",
+        @ApiResponse(responseCode = "201", description = "Invitación creada directamente con la publicación de borradores deshabilitada, que es el estado predeterminado",
             content = @Content(mediaType = "application/json",
                 schema = @Schema(implementation = InvitationReadDTO.class))),
-        @ApiResponse(responseCode = "400", description = "El formato JSON capturado está mal formado",
-            content = @Content(schema = @Schema(implementation = ApiFieldsError.class))),
-        @ApiResponse(responseCode = "401", description = "La petición carece de credenciales válidas",
-            content = @Content(schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "403", description = "No tiene permisos",
-            content = @Content(schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "409", description = "La invitación ya existe",
-            content = @Content(schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "410", description = "Creación directa retirada al habilitar publicación de borradores",
-            content = @Content(schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "400", description = "JSON inválido, errores de campos o tipo de invitación desactivado",
+            content = @Content(mediaType = "application/json",
+                schema = @Schema(anyOf = { ApiError.class, ApiFieldsError.class }))),
+        @ApiResponse(responseCode = "401", description = "Credenciales ausentes, inválidas o expiradas",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "403", description = "El usuario no tiene un derecho pendiente y ya tiene una demo activa y vigente",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "404", description = "No se encontró el usuario o el tipo de invitación",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "409", description = "El nombre o el identificador del enlace ya está en uso por el usuario",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
+        @ApiResponse(responseCode = "410",
+            description = "LEGACY_CREATION_DISABLED. Con app.draft-publication.enabled=true, la creación directa rechaza la solicitud válida sin crear una invitación ni consumir un derecho.",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
-            content = @Content(schema = @Schema(implementation = ApiError.class)))
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
     })
     ResponseEntity<InvitationReadDTO> createInvitation(@Valid @RequestBody InvitationCreateDTO invitation);
 

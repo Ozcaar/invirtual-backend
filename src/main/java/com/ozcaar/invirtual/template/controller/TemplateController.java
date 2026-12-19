@@ -11,11 +11,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import com.ozcaar.invirtual.common.exception.documentation.TemplateApiDoc;
 import com.ozcaar.invirtual.common.exception.global.ApiError;
 import com.ozcaar.invirtual.template.dto.read.TemplateReadDTO;
 import com.ozcaar.invirtual.template.service.TemplateService;
 
-import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
@@ -23,13 +23,12 @@ import lombok.RequiredArgsConstructor;
 @RequestMapping("/api/template")
 @RequiredArgsConstructor
 @Tag(name = "Template", description = "Catálogo de revisiones de plantilla. Requiere autenticación.")
-public class TemplateController {
+public class TemplateController implements TemplateApiDoc {
 
     private final TemplateService templateService;
 
     @GetMapping("/list")
-    @Operation(summary = "Consultar plantillas disponibles",
-        description = "Filtra por planCode obligatorio y tipo opcional. La configuración inicial describe preferencias visuales, no permisos del plan.")
+    @Override
     public List<TemplateReadDTO> list(@RequestParam("planCode") String planCode,
             @RequestParam(value = "invitationTypeId", required = false) Integer invitationTypeId) {
         return templateService.list(planCode, invitationTypeId);
