@@ -4,9 +4,13 @@ import static com.ozcaar.invirtual.billing.service.StripeService.DRAFT_CHECKOUT_
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -30,13 +34,17 @@ import com.ozcaar.invirtual.order.model.OrderModel.FulfillmentStatus;
 import com.ozcaar.invirtual.order.model.OrderModel.PaymentKind;
 import com.ozcaar.invirtual.order.model.OrderModel.ResolutionCode;
 import com.ozcaar.invirtual.order.service.OrderRepository;
+import com.ozcaar.invirtual.plan.enums.EnvironmentEnum;
 import com.ozcaar.invirtual.user.model.UserModel;
 import com.ozcaar.invirtual.user.repository.UserRepository;
 import com.stripe.exception.StripeException;
+import com.stripe.model.Charge;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
+import com.stripe.net.RequestOptions;
 import com.stripe.param.checkout.SessionListParams;
+import com.stripe.param.checkout.SessionRetrieveParams;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -158,11 +166,24 @@ public class AdminDraftCheckoutService {
             return transactions.execute(tx -> abandonmentReplay(requireAttempt(attemptId), auditReason));
         }
 
-        requireNoStripeSession(candidate);
+        List<OrderModel> resolvedOrders = transactions.execute(tx -> requireResolvedOrders(candidate));
+        Map<String, UUID> orderIds = resolvedOrders.stream()
+                .collect(Collectors.toMap(OrderModel::getStripeSessionId, OrderModel::getId));
+        Set<String> expiredSessions = verifyStripeSessionsForAbandonment(candidate, orderIds.keySet());
+        for (OrderModel order : resolvedOrders) {
+            verifyClosedOrder(candidate, order);
+        }
+
         return transactions.execute(tx -> {
             CheckoutAttemptModel attempt = lockAttempt(attemptId);
             if (attempt.getAbandonedAt() != null) return abandonmentReplay(attempt, auditReason);
             requireAbandonable(attempt);
+            List<OrderModel> currentOrders = requireResolvedOrders(attempt);
+            if (currentOrders.size() != orderIds.size() || currentOrders.stream()
+                    .anyMatch(order -> !order.getId().equals(orderIds.get(order.getStripeSessionId())))
+                    || expiredSessions.stream().anyMatch(orderRepository::existsByStripeSessionId)) {
+                throw conflict("CHECKOUT_ABANDONMENT_CONFLICT", "Las órdenes cambiaron durante la verificación en Stripe.");
+            }
             attempt.setStatus(Status.RESOLVED);
             attempt.setAbandonedAt(Instant.now());
             attempt.setAbandonedByUserId(actor);
@@ -171,7 +192,7 @@ public class AdminDraftCheckoutService {
         });
     }
 
-    private void verifyResolution(ResolutionTarget target, AdminDraftCheckoutResolveDTO request) {
+    private Session verifyResolution(ResolutionTarget target, AdminDraftCheckoutResolveDTO request) {
         checkoutService.requireStripeEnvironment(target.attempt());
         Session session = fulfillmentService.retrieveCompletedSession(target.sessionId());
         if (!target.attempt().getId().equals(fulfillmentService.identifyAttempt(session, null))
@@ -186,7 +207,7 @@ public class AdminDraftCheckoutService {
                     || fulfillmentService.paymentKind(target.attempt(), session) != PaymentKind.NO_COST_DISCOUNT) {
                 throw conflict("CHECKOUT_RESOLUTION_CONFLICT", "Stripe no confirmó una compra sin costo autorizada.");
             }
-            return;
+            return session;
         }
 
         if (target.kind() != PaymentKind.MONETARY || target.paymentIntentId() == null || target.amount() == null
@@ -205,36 +226,136 @@ public class AdminDraftCheckoutService {
         } catch (StripeException ex) {
             throw stripeFailure(ex);
         }
+        return session;
     }
 
     private void requireAbandonable(CheckoutAttemptModel attempt) {
         if ((attempt.getStatus() != Status.CREATING && attempt.getStatus() != Status.FAILED)
-                || attempt.getStripeSessionId() != null || orderRepository.existsByCheckoutAttempt_Id(attempt.getId())
+                || attempt.getStripeSessionId() != null
                 || Instant.now().isBefore(attempt.getCreatedAt().plus(ABANDONMENT_WINDOW))) {
             throw conflict("CHECKOUT_ABANDONMENT_CONFLICT",
-                    "Solo se puede cerrar un intento abandonado de al menos 48 horas sin sesión ni orden.");
+                    "Solo se puede cerrar un intento abandonado de al menos 48 horas sin sesión principal registrada.");
         }
     }
 
-    private void requireNoStripeSession(CheckoutAttemptModel attempt) {
+    private List<OrderModel> requireResolvedOrders(CheckoutAttemptModel attempt) {
+        List<OrderModel> orders = orderRepository.findAllByCheckoutAttempt_Id(attempt.getId());
+        for (OrderModel order : orders) {
+            entityManager.refresh(order);
+            ResolutionCode resolution = order.getResolutionCode();
+            if (order.getFulfillmentStatus() != FulfillmentStatus.RESOLVED
+                    || order.getResolvedAt() == null || order.getResolvedByUserId() == null || resolution == null
+                    || (resolution == ResolutionCode.REFUNDED
+                        && (order.getStripeRefundId() == null || order.getStripeRefundId().isBlank()))
+                    || entitlementRepository.findByOrder_Id(order.getId()).isPresent()) {
+                throw conflict("CHECKOUT_ABANDONMENT_CONFLICT",
+                        "Todas las órdenes del intento requieren una resolución auditada y sin un derecho asociado.");
+            }
+        }
+        return orders;
+    }
+
+    private void verifyClosedOrder(CheckoutAttemptModel attempt, OrderModel order) {
+        var target = new ResolutionTarget(attempt, order.getStripeSessionId(), order.getStripePaymentIntentId(),
+                order.getAmountTotal(), order.getCurrency(), order.getPaymentKind(), null);
+        var resolution = new AdminDraftCheckoutResolveDTO(order.getResolutionCode(), order.getStripeRefundId());
+        Session session = verifyResolution(target, resolution);
+        if (order.getResolutionCode() == ResolutionCode.REFUNDED) {
+            PaymentIntent payment = session.getPaymentIntentObject();
+            Charge charge = payment.getLatestChargeObject();
+            if (charge == null || !payment.getLatestCharge().equals(charge.getId())
+                    || !target.paymentIntentId().equals(charge.getPaymentIntent())
+                    || !session.getLivemode().equals(charge.getLivemode())
+                    || !"succeeded".equals(charge.getStatus()) || !Boolean.TRUE.equals(charge.getCaptured())
+                    || !Boolean.FALSE.equals(charge.getDisputed())
+                    || !Boolean.TRUE.equals(charge.getRefunded())
+                    || !target.amount().equals(charge.getAmountRefunded())
+                    || !target.amount().equals(charge.getAmountCaptured())
+                    || !target.currency().equalsIgnoreCase(charge.getCurrency())) {
+                throw conflict("CHECKOUT_REFUND_UNCONFIRMED",
+                        "Stripe no confirmó que el cobro esté totalmente reembolsado y sin disputa.");
+            }
+        }
+    }
+
+    private Set<String> verifyStripeSessionsForAbandonment(CheckoutAttemptModel attempt, Set<String> resolvedSessions) {
         checkoutService.requireStripeEnvironment(attempt);
+        RequestOptions options = checkoutService.stripeOptions();
         String reference = attempt.getId().toString();
         var created = SessionListParams.Created.builder()
                 .setGte(attempt.getCreatedAt().minus(CLOCK_MARGIN).getEpochSecond())
                 .setLte(Instant.now().getEpochSecond())
                 .build();
+        var parameters = SessionListParams.builder().setCreated(created).setLimit(100L);
+        Set<String> expiredSessions = new HashSet<>();
+        Set<String> cursors = new HashSet<>();
         try {
-            var candidates = Session.list(SessionListParams.builder().setCreated(created).setLimit(100L).build(),
-                    checkoutService.stripeOptions());
-            for (Session session : candidates.autoPagingIterable()) {
-                if (reference.equals(session.getClientReferenceId())
-                        || (session.getMetadata() != null && reference.equals(session.getMetadata().get(DRAFT_CHECKOUT_ATTEMPT_KEY)))) {
-                    throw conflict("CHECKOUT_SESSION_EXISTS", "Stripe tiene una sesión asociada al intento: " + session.getId());
+            while (true) {
+                var page = Session.list(parameters.build(), options);
+                List<Session> sessions = page.getData();
+                if (sessions == null || page.getHasMore() == null || (sessions.isEmpty() && !cursors.isEmpty())) {
+                    throw stripeSessionSearchUnconfirmed();
                 }
+                for (Session session : sessions) {
+                    if (session == null || session.getId() == null || session.getId().isBlank()) {
+                        throw stripeSessionSearchUnconfirmed();
+                    }
+                    boolean related = reference.equals(session.getClientReferenceId())
+                            || (session.getMetadata() != null
+                                && reference.equals(session.getMetadata().get(DRAFT_CHECKOUT_ATTEMPT_KEY)));
+                    if (related && !resolvedSessions.contains(session.getId())) {
+                        verifyExpiredUnpaidSession(attempt, session.getId(), options);
+                        expiredSessions.add(session.getId());
+                    }
+                }
+                if (!page.getHasMore()) return expiredSessions;
+                String cursor = sessions.isEmpty() ? null : sessions.getLast().getId();
+                if (cursor == null || cursor.isBlank() || !cursors.add(cursor)) throw stripeSessionSearchUnconfirmed();
+                parameters.setStartingAfter(cursor);
             }
         } catch (StripeException ex) {
             throw stripeFailure(ex);
         }
+    }
+
+    private void verifyExpiredUnpaidSession(CheckoutAttemptModel attempt, String sessionId, RequestOptions options)
+            throws StripeException {
+        var expand = SessionRetrieveParams.builder().addExpand("payment_intent.latest_charge").build();
+        Session session = Session.retrieve(sessionId, expand, options);
+        if (!sessionId.equals(session.getId())
+                || !Boolean.valueOf(attempt.getEnvironment() == EnvironmentEnum.LIVE).equals(session.getLivemode())
+                || !"payment".equals(session.getMode())
+                || !attempt.getId().equals(fulfillmentService.identifyAttempt(session, null))
+                || !attempt.getDraftId().toString().equals(session.getMetadata().get("draftId"))
+                || !Long.toString(attempt.getDraftVersion()).equals(session.getMetadata().get("draftVersion"))
+                || !"expired".equals(session.getStatus()) || !"unpaid".equals(session.getPaymentStatus())
+                || !hasNoCollectiblePayment(session)) {
+            throw conflict("CHECKOUT_SESSION_UNRESOLVED",
+                    "Stripe no confirmó la expiración sin cobro de la sesión " + sessionId + ".");
+        }
+    }
+
+    private boolean hasNoCollectiblePayment(Session session) {
+        if (session.getPaymentIntent() == null) return true;
+        PaymentIntent payment = session.getPaymentIntentObject();
+        if (payment == null || !session.getPaymentIntent().equals(payment.getId())
+                || !session.getLivemode().equals(payment.getLivemode()) || !"canceled".equals(payment.getStatus())
+                || !Long.valueOf(0).equals(payment.getAmountReceived())
+                || !Long.valueOf(0).equals(payment.getAmountCapturable())) return false;
+        if (payment.getLatestCharge() == null) return true;
+        Charge charge = payment.getLatestChargeObject();
+        return charge != null && payment.getLatestCharge().equals(charge.getId())
+                && payment.getId().equals(charge.getPaymentIntent())
+                && session.getLivemode().equals(charge.getLivemode())
+                && ("succeeded".equals(charge.getStatus()) || "failed".equals(charge.getStatus()))
+                && Long.valueOf(0).equals(charge.getAmountCaptured())
+                && Long.valueOf(0).equals(charge.getAmountRefunded())
+                && Boolean.FALSE.equals(charge.getDisputed());
+    }
+
+    private DraftPublicationException stripeSessionSearchUnconfirmed() {
+        return error(HttpStatus.BAD_GATEWAY, "CHECKOUT_STRIPE_UNCONFIRMED",
+                "Stripe no confirmó que se hayan revisado todas las sesiones del intento.");
     }
 
     private AdminDraftCheckoutAttemptReadDTO abandonmentReplay(CheckoutAttemptModel attempt, String reason) {

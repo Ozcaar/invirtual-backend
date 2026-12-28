@@ -91,7 +91,11 @@ public interface AdminDraftCheckoutApiDoc {
     ResponseEntity<AdminDraftCheckoutOrderReadDTO> resolve(UUID orderId, AdminDraftCheckoutResolveDTO request);
 
     @Operation(summary = "Cerrar un intento abandonado",
-            description = "Audita un intento de al menos 48 horas sin orden ni sesión local o en Stripe. Conserva el borrador. Requiere ADMIN.")
+            description = """
+                Audita un intento de al menos 48 horas sin sesión principal registrada. Revisa todas las páginas
+                de Stripe y exige que sus sesiones estén confirmadas como expiradas sin cobro o correspondan a
+                órdenes con una resolución auditada y verificada. Conserva el borrador. Requiere ADMIN.
+                """)
     @ApiResponse(responseCode = "200", description = "Intento cerrado o resultado idempotente de un cierre previo",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = AdminDraftCheckoutAttemptReadDTO.class)))
     @ApiResponse(responseCode = "400", description = "Identificador, JSON o motivo de cierre inválidos",
@@ -102,9 +106,10 @@ public interface AdminDraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No se encontró el intento, su usuario o el administrador",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "Ya existe una orden o sesión, el intento aún no puede cerrarse o el motivo difiere del cierre auditado",
+    @ApiResponse(responseCode = "409",
+            description = "El intento aún no puede cerrarse, existe una sesión u orden sin resolver, cambió la información verificada o el motivo difiere del cierre auditado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "502", description = "No se pudo comprobar la ausencia de sesión en Stripe",
+    @ApiResponse(responseCode = "502", description = "No se pudo completar la verificación de todas las sesiones y resoluciones en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "503", description = "La configuración de Stripe no corresponde al entorno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
