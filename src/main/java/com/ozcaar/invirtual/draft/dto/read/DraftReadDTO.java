@@ -1,19 +1,29 @@
 package com.ozcaar.invirtual.draft.dto.read;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.ozcaar.invirtual.draft.dto.configuration.EventConfigurationV2;
+
+import io.swagger.v3.oas.annotations.media.Schema;
 
 public record DraftReadDTO(
         UUID id,
+        @Schema(description = "Versión de concurrencia del borrador.")
         Long version,
         SelectedPlan plan,
         String name,
         Integer invitationTypeId,
         SelectedTemplate template,
         String slugUrl,
+        @Schema(description = "Versión de la configuración del evento, independiente del esquema de la plantilla.",
+                allowableValues = { "1", "2" })
         Integer schemaVersion,
+        @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
+                description = "Configuración guardada sin aplicar valores predeterminados. "
+                        + "Objeto libre en v1 o EventConfigurationV2 parcial en v2.")
         JsonNode configuration,
         EntitlementPlanMatch entitlementPlanMatch,
         Instant createdAt,
@@ -23,6 +33,7 @@ public record DraftReadDTO(
     }
 
     public record SelectedTemplate(UUID id, String code, int revision, String name, boolean active,
+            @Schema(description = "Versión del esquema de la revisión de plantilla seleccionada.")
             int schemaVersion) {
     }
 

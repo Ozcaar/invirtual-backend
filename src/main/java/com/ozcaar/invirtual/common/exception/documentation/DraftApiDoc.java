@@ -22,14 +22,25 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 public interface DraftApiDoc {
 
     @Operation(summary = "Crear borrador",
-        description = "Crea el borrador del usuario autenticado con un plan seleccionado. El tipo y la plantilla son opcionales.")
+        description = """
+            Crea el borrador del usuario autenticado con un plan seleccionado. El tipo y la plantilla son opcionales.
+            Si se omite configuration se guarda {}. La versión de configuración se elige al crear el borrador.
+
+            - schemaVersion 1 (predeterminada) admite un objeto JSON libre.
+            - schemaVersion 2 admite un objeto parcial EventConfigurationV2, incluso {}, de hasta 16 KiB de JSON
+              compacto UTF-8. Todos los campos son opcionales. Se rechazan propiedades desconocidas y valores null.
+              Si se envían startsAt y timeZone, la hora y su desplazamiento deben ser válidos en esa zona.
+
+            La configuración v2 solo se admite para guardar y editar borradores. La publicación sigue requiriendo v1 con {}.
+            """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Borrador creado",
             headers = @Header(name = "Location", description = "Ruta del borrador actual",
                 schema = @Schema(type = "string", example = "/api/draft/current")),
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DraftReadDTO.class))),
         @ApiResponse(responseCode = "400",
-            description = "JSON inválido, errores de campos o datos del borrador no admitidos, incluida una selección incompatible",
+            description = "JSON inválido, errores de campos, selección incompatible, versión de configuración no admitida "
+                    + "o configuración inválida para su versión, incluido el límite de 16 KiB exclusivo de v2",
             content = @Content(mediaType = "application/json",
                 schema = @Schema(anyOf = { ApiError.class, ApiFieldsError.class }))),
         @ApiResponse(responseCode = "401", description = "Credenciales ausentes, inválidas o expiradas",
@@ -43,7 +54,9 @@ public interface DraftApiDoc {
     })
     ResponseEntity<DraftReadDTO> create(DraftCreateDTO dto);
 
-    @Operation(summary = "Recuperar borrador actual", description = "Consulta el borrador del usuario autenticado.")
+    @Operation(summary = "Recuperar borrador actual",
+        description = "Devuelve el borrador del usuario autenticado con su configuración original v1 o v2. "
+                + "No migra versiones ni completa preferencias omitidas.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Borrador actual del usuario",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DraftReadDTO.class))),
@@ -57,12 +70,21 @@ public interface DraftApiDoc {
     DraftReadDTO getCurrent();
 
     @Operation(summary = "Reemplazar datos del borrador",
-        description = "Requiere el identificador y la versión vigentes. Envía templateId con un UUID para seleccionar o conservar una plantilla, o con null para deseleccionarla.")
+        description = """
+            Requiere el identificador y la versión de concurrencia vigentes. Envía templateId con un UUID para seleccionar
+            o conservar una plantilla, o con null para deseleccionarla.
+
+            Envía el mismo schemaVersion del borrador y el objeto configuration completo que deseas conservar.
+            No se permiten cambios de v1 a v2 ni de v2 a v1. En v1 se admite un objeto libre. En v2 se aplican
+            las mismas reglas de creación, incluido el límite de 16 KiB. Por ejemplo, {"sections":{"location":false}}
+            desactiva la ubicación y deja countdown sin definir. Las preferencias omitidas no se recuperan del valor anterior.
+            """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Borrador actualizado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DraftReadDTO.class))),
         @ApiResponse(responseCode = "400",
-            description = "JSON inválido, errores de campos, omisión de templateId o datos del borrador no admitidos, incluida una selección incompatible",
+            description = "JSON inválido, errores de campos, omisión de templateId, selección incompatible, "
+                    + "cambio de schemaVersion o configuración inválida para la versión del borrador",
             content = @Content(mediaType = "application/json",
                 schema = @Schema(anyOf = { ApiError.class, ApiFieldsError.class }))),
         @ApiResponse(responseCode = "401", description = "Credenciales ausentes, inválidas o expiradas",

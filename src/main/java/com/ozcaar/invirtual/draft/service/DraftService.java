@@ -12,7 +12,6 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.ozcaar.invirtual.auth.service.AuthService;
 import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
 import com.ozcaar.invirtual.common.exception.global.ConflictException;
@@ -49,6 +48,7 @@ public class DraftService {
     private final EntitlementRepository entitlementRepository;
     private final AuthService authService;
     private final TemplateService templateService;
+    private final EventConfigurationService eventConfigurationService;
 
     @Transactional
     public DraftReadDTO create(DraftCreateDTO dto) {
@@ -57,7 +57,7 @@ public class DraftService {
             throw new ConflictException("Ya tienes un borrador. Recupéralo o descártalo antes de crear otro.");
         }
 
-        validateConfiguration(dto.schemaVersion(), dto.configuration());
+        eventConfigurationService.validate(dto.schemaVersion(), dto.configuration());
         Optional<EntitlementModel> entitlement = availableEntitlement(user);
         PlanModel plan = resolvePlan(dto.planCode(), null, entitlement);
         InvitationTypeModel type = resolveType(dto.invitationTypeId(), null);
@@ -104,7 +104,10 @@ public class DraftService {
         }
         requireNoPendingCheckout(user);
 
-        validateConfiguration(dto.schemaVersion(), dto.configuration());
+        if (!Objects.equals(draft.getSchemaVersion(), dto.schemaVersion())) {
+            throw new GlobalBadRequestException("No se puede cambiar la versión de configuración del borrador.");
+        }
+        eventConfigurationService.validate(dto.schemaVersion(), dto.configuration());
         Optional<EntitlementModel> entitlement = availableEntitlement(user);
         PlanModel plan = resolvePlan(dto.planCode(), draft.getPlan(), entitlement);
         InvitationTypeModel type = resolveType(dto.invitationTypeId(), draft.getInvitationType());
@@ -116,7 +119,6 @@ public class DraftService {
         draft.setTemplate(template);
         draft.setName(dto.name());
         draft.setSlugUrl(slug);
-        draft.setSchemaVersion(dto.schemaVersion());
         draft.setConfiguration(dto.configuration().deepCopy());
         try {
             draftRepository.saveAndFlush(draft);
@@ -186,15 +188,6 @@ public class DraftService {
             throw new GlobalBadRequestException("El tipo de invitación seleccionado está desactivado.");
         }
         return type;
-    }
-
-    private void validateConfiguration(Integer schemaVersion, JsonNode configuration) {
-        if (!Integer.valueOf(1).equals(schemaVersion)) {
-            throw new GlobalBadRequestException("La versión de configuración admitida es 1.");
-        }
-        if (configuration == null || !configuration.isObject()) {
-            throw new GlobalBadRequestException("La configuración debe ser un objeto JSON.");
-        }
     }
 
     private String normalizeSlug(String value) {
