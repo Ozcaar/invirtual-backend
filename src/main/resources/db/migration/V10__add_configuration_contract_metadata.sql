@@ -43,8 +43,7 @@ END $$;
 CREATE FUNCTION protect_configuration_contract() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_TABLE_NAME = 'template' THEN
-        IF (OLD.visual_contract_code IS NOT NULL OR
-            (OLD.code = 'OSC15_TEMP_VALIDATION_20261119' AND OLD.revision = 1 AND OLD.schema_version = 1)) AND
+        IF OLD.visual_contract_code IS NOT NULL AND
             (NEW.visual_contract_code, NEW.visual_contract_version, NEW.visual_options,
              NEW.initial_configuration, NEW.code, NEW.revision, NEW.schema_version)
             IS DISTINCT FROM

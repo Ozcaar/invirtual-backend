@@ -16,3 +16,9 @@
 
 - Write OpenAPI in Spanish. Document public inputs, constraints, defaults, responses and actionable errors. Keep variant-specific details in their schemas. Omit fixtures, internal names, deployment settings and implementation plans.
 - Before delivery, check whether adding a variant would require changing general controllers, workflows or operation descriptions. Review DTOs, examples, error messages and historical compatibility alongside the code.
+
+##
+
+- Never modify an already applied Flyway migration.
+  Introduce a new versioned migration for subsequent
+  schema changes.
