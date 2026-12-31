@@ -6,12 +6,12 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 
-@Schema(description = "Publica el borrador persistido. Wedding Editorial r1 requiere configuración v2. "
-        + "La compatibilidad v1 se limita a revisiones históricas reconocidas con configuration igual a {}. "
-        + "El servidor resuelve las preferencias y determina las capacidades efectivas.")
+@Schema(description = "Identifica el borrador, su versión de concurrencia y la modalidad de publicación. "
+        + "El servidor valida la configuración guardada y determina las capacidades efectivas.")
 public record DraftPublishDTO(
         @NotNull UUID draftId,
         @NotNull @PositiveOrZero Long version,
+        @Schema(description = "DEMO publica una demostración sin consumir derechos. ENTITLEMENT requiere un derecho disponible y compatible.")
         @NotNull Mode mode) {
 
     public enum Mode {

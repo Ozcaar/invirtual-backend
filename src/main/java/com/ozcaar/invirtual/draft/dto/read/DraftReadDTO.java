@@ -23,7 +23,7 @@ public record DraftReadDTO(
         Integer schemaVersion,
         @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
                 description = "Configuración guardada sin aplicar valores predeterminados. "
-                        + "Objeto libre en v1 o EventConfigurationV2 parcial en v2.")
+                        + "En v1 contiene un objeto JSON libre. En v2 contiene los campos admitidos que se hayan guardado.")
         JsonNode configuration,
         EntitlementPlanMatch entitlementPlanMatch,
         Instant createdAt,

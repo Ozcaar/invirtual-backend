@@ -18,12 +18,14 @@ public record DraftCreateDTO(
         @Positive Integer invitationTypeId,
         UUID templateId,
         String slugUrl,
-        @Schema(description = "Versión de la configuración del evento. Se fija al crear el borrador.",
+        @Schema(description = "Versión de la configuración del evento. Se fija al crear el borrador y debe ser compatible "
+                + "con la revisión elegida para publicar. En v1 solo se puede publicar con configuration igual a {}.",
                 allowableValues = { "1", "2" }, defaultValue = "1")
         @Positive Integer schemaVersion,
         @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
-                description = "Se inicializa con {} si se omite. En v1 admite un objeto libre. "
-                        + "En v2 admite solo los campos opcionales de EventConfigurationV2 y hasta 16 KiB de JSON compacto UTF-8.")
+                description = "Si se omite, se guarda {}. En v1 se admite cualquier objeto JSON. En v2 se admite un objeto "
+                        + "parcial de hasta 16 KiB de JSON compacto en UTF-8, incluido {}. Se rechazan propiedades desconocidas "
+                        + "y valores null. Si se indican fecha y zona horaria, la hora y su desplazamiento deben ser válidos en esa zona.")
         JsonNode configuration) {
 
     public DraftCreateDTO {

@@ -23,16 +23,9 @@ public interface DraftApiDoc {
 
     @Operation(summary = "Crear borrador",
         description = """
-            Crea el borrador del usuario autenticado con un plan seleccionado. El tipo y la plantilla son opcionales.
-            Si se omite configuration se guarda {}. La versión de configuración se elige al crear el borrador.
-
-            - schemaVersion 1 (predeterminada) admite un objeto JSON libre.
-            - schemaVersion 2 admite un objeto parcial EventConfigurationV2, incluso {}, de hasta 16 KiB de JSON
-              compacto UTF-8. Todos los campos son opcionales. Se rechazan propiedades desconocidas y valores null.
-              Si se envían startsAt y timeZone, la hora y su desplazamiento deben ser válidos en esa zona.
-
-            Para Wedding Editorial r1 elige schemaVersion 2 desde la creación. La configuración puede estar incompleta
-            hasta publicar o iniciar Checkout. La publicación v1 está reservada a revisiones históricas reconocidas.
+            Crea el único borrador del usuario autenticado con el plan elegido. El tipo de evento y la plantilla
+            son opcionales. Elige la versión de configuración al crear el borrador. Puedes guardar datos parciales
+            y completarlos antes de publicar o iniciar Checkout. Guardar el borrador no reserva ni consume derechos.
             """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Borrador creado",
@@ -56,8 +49,7 @@ public interface DraftApiDoc {
     ResponseEntity<DraftReadDTO> create(DraftCreateDTO dto);
 
     @Operation(summary = "Recuperar borrador actual",
-        description = "Devuelve el borrador del usuario autenticado con su configuración original v1 o v2. "
-                + "No migra versiones ni completa preferencias omitidas.")
+        description = "Devuelve el borrador del usuario autenticado con la configuración guardada, sin completar las preferencias omitidas.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Borrador actual del usuario",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DraftReadDTO.class))),
@@ -75,10 +67,8 @@ public interface DraftApiDoc {
             Requiere el identificador y la versión de concurrencia vigentes. Envía templateId con un UUID para seleccionar
             o conservar una plantilla, o con null para deseleccionarla.
 
-            Envía el mismo schemaVersion del borrador y el objeto configuration completo que deseas conservar.
-            No se permiten cambios de v1 a v2 ni de v2 a v1. En v1 se admite un objeto libre. En v2 se aplican
-            las mismas reglas de creación, incluido el límite de 16 KiB. Por ejemplo, {"sections":{"location":false}}
-            desactiva la ubicación y deja countdown sin definir. Las preferencias omitidas no se recuperan del valor anterior.
+            Conserva el mismo schemaVersion y envía el objeto configuration completo que deseas guardar.
+            Las preferencias omitidas quedan sin definir y se conservan los valores false explícitos.
             """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Borrador actualizado",
@@ -120,21 +110,13 @@ public interface DraftApiDoc {
 
     @Operation(summary = "Publicar el borrador persistido",
         description = """
-            Publica con la modalidad explícita DEMO o ENTITLEMENT sin iniciar un pago. El servidor determina
-            las capacidades efectivas. La cuenta regresiva y la ubicación están disponibles en ambas modalidades v2.
+            Publica la versión guardada del borrador en modalidad DEMO o ENTITLEMENT sin iniciar un pago.
+            Se requieren nombre, identificador del enlace, plan, tipo de evento activo y una revisión de plantilla
+            compatible. La configuración debe cumplir los requisitos de esa revisión.
 
-            WEDDING_EDITORIAL revisión 1, esquema de plantilla 1, requiere configuración de evento v2.
-            Indica event.startsAt con desplazamiento, event.timeZone compatible, event.city y dos nombres en
-            wedding.couple. wedding.introduction es opcional. La revisión debe definir appearance.accent,
-            sections.countdown y sections.location. Solo se heredan las preferencias omitidas. Se respeta false.
-            Si la ubicación queda habilitada, se requieren event.venue.name y event.venue.address.
-            El recinto se conserva en la configuración privada incluso cuando la ubicación está oculta.
-
-            La publicación v1 solo admite configuration igual a {} con OSC15_TEMP_VALIDATION_20261119,
-            revisión 1 y esquema de plantilla 1. Las revisiones desconocidas se rechazan.
-
-            Requiere app.draft-publication.enabled=true. La publicación está deshabilitada por defecto y,
-            en ese estado, una solicitud válida devuelve 503 incluso si coincide con una publicación anterior.
+            El servidor aplica los valores predeterminados a las preferencias omitidas, respeta los valores false
+            y determina las capacidades efectivas según la modalidad y el derecho utilizado. Repetir la solicitud
+            con el mismo borrador, versión y modalidad devuelve la publicación original.
             """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",
@@ -181,7 +163,7 @@ public interface DraftApiDoc {
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "503",
-            description = "PUBLICATION_DISABLED. La publicación sigue deshabilitada y la solicitud no realiza escrituras de publicación.",
+            description = "PUBLICATION_DISABLED. La publicación no está disponible. También se rechazan los reintentos de publicaciones previas.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
     })
     ResponseEntity<DraftPublishReadDTO> publish(DraftPublishDTO dto);
