@@ -22,11 +22,14 @@ public interface DraftCheckoutApiDoc {
         description = """
             Inicia un pago con tarjeta para publicar el borrador del usuario autenticado. Antes de crear un intento,
             el servidor comprueba la versión, los requisitos de publicación y la disponibilidad de derechos.
-            Determina el precio y aplica los descuentos autorizados.
+            La revisión seleccionada debe admitir compras nuevas. El servidor determina el precio y aplica
+            los descuentos autorizados.
 
-            Un intento pendiente para la misma versión conserva sus parámetros originales. Para cambiar la moneda
-            o la promoción, cancela primero el intento abierto. Consulta el estado del intento para confirmar
-            la entrega. Si la compra se confirma pero existe un conflicto de publicación, se requiere revisión.
+            Solo se recuperan intentos ya registrados para el usuario, borrador y versión originales.
+            Una revisión retirada de la venta puede completar su compra pendiente. Si la sesión aún no se confirmó,
+            el reintento conserva los parámetros originales dentro del plazo seguro. Después requiere conciliación.
+            Para cambiar la moneda o la promoción, cancela primero el intento abierto.
+            Consulta el estado del intento para confirmar la entrega. Si la compra se confirma pero existe un conflicto de publicación, se requiere revisión.
             """)
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Se registró un intento nuevo",
@@ -42,7 +45,7 @@ public interface DraftCheckoutApiDoc {
         @ApiResponse(responseCode = "400",
             description = "JSON o campos inválidos, borrador no publicable, plan inactivo o promoción no disponible. "
                     + "INVALID_CONFIGURATION indica una configuración de evento inválida, incompleta o incompatible con la revisión. "
-                    + "TEMPLATE_SCHEMA_UNSUPPORTED indica una revisión, esquema o valores iniciales incompatibles.",
+                    + "TEMPLATE_SCHEMA_UNSUPPORTED indica una revisión retirada de nuevas compras o una definición incompatible.",
             content = @Content(mediaType = "application/json", schema = @Schema(anyOf = {ApiError.class, ApiFieldsError.class}))),
         @ApiResponse(responseCode = "401", description = "Token ausente, inválido o expirado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),

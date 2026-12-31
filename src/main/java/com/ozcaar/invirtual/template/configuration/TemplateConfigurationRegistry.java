@@ -67,7 +67,8 @@ public class TemplateConfigurationRegistry {
     }
 
     public boolean supports(TemplateModel template, InvitationTypeModel type) {
-        if (legacy.supports(template)) return template.getInitialConfiguration().isObject();
+        // A retired compatibility revision must never be offered for selection or a new purchase.
+        if (legacy.recognizes(template)) return false;
         var resolver = visual(template);
         if (resolver == null || (type != null && content(type).filter(validator ->
                 validator.configurationVersion() == resolver.configurationVersion()).isEmpty())) return false;
@@ -79,8 +80,20 @@ public class TemplateConfigurationRegistry {
         }
     }
 
+    public boolean canKeepHistoricalSelection(TemplateModel template) {
+        if (!legacy.recognizes(template)) return false;
+        var initial = template.getInitialConfiguration();
+        return initial != null && initial.isObject();
+    }
+
+    public Optional<List<String>> supportedSections(TemplateModel template) {
+        // Historical deliveries keep their original snapshot shape, including absent section metadata.
+        if (legacy.recognizes(template)) return Optional.empty();
+        return Optional.ofNullable(visual(template)).map(TemplateConfigurationResolver::supportedSections);
+    }
+
     public int configurationVersion(TemplateModel template) {
-        if (legacy.supports(template)) return 1;
+        if (legacy.recognizes(template)) return 1;
         var resolver = visual(template);
         if (resolver == null) throw new GlobalBadRequestException("Revisión de plantilla no admitida.");
         return resolver.configurationVersion();
@@ -98,22 +111,25 @@ public class TemplateConfigurationRegistry {
         if (!Integer.valueOf(2).equals(version)) {
             throw new GlobalBadRequestException("La versión de configuración no está admitida.");
         }
-        validateBlocks(type, template, configuration, previous, false);
+        validateBlocks(type, template, configuration, previous, false, Set.of());
     }
 
-    public JsonNode resolve(InvitationTypeModel type, TemplateModel template, int version, JsonNode configuration) {
+    public JsonNode resolve(InvitationTypeModel type, TemplateModel template, int version, JsonNode configuration,
+            Set<String> availableSections, boolean verifiedDelivery) {
+        if (verifiedDelivery && canKeepHistoricalSelection(template)) {
+            return legacy.resolveDelivery(template, version, configuration);
+        }
         if (!supports(template, type)) {
             throw new GlobalBadRequestException("La plantilla no admite el contrato de contenido seleccionado.");
         }
         if (version != configurationVersion(template)) {
             throw new GlobalBadRequestException("La versión de configuración es incompatible con la plantilla.");
         }
-        if (legacy.supports(template)) return legacy.resolve(configuration);
-        return validateBlocks(type, template, configuration, null, true);
+        return validateBlocks(type, template, configuration, null, true, availableSections);
     }
 
     private ObjectNode validateBlocks(InvitationTypeModel type, TemplateModel template, JsonNode configuration,
-            JsonNode previous, boolean publishing) {
+            JsonNode previous, boolean publishing, Set<String> availableSections) {
         if (!publishing && template != null && !supports(template, type)) {
             throw new GlobalBadRequestException("La plantilla no admite el contrato seleccionado.");
         }
@@ -146,7 +162,7 @@ public class TemplateConfigurationRegistry {
         }
 
         ObjectNode result = configuration.deepCopy();
-        if (publishing) resolver.resolve(result, template, event);
+        if (publishing) resolver.resolve(result, template, event, availableSections);
         return result;
     }
 

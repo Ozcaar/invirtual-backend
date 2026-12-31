@@ -68,7 +68,8 @@ public interface DraftApiDoc {
     @Operation(summary = "Reemplazar datos del borrador",
         description = """
             Requiere el identificador y la versión de concurrencia vigentes. Envía templateId con un UUID para seleccionar
-            o conservar una plantilla, o con null para deseleccionarla.
+            o conservar una plantilla, o con null para deseleccionarla. Puedes mantener una revisión retirada
+            que ya pertenece al borrador. Para volver a seleccionarla debe estar disponible en el catálogo.
 
             Conserva el mismo schemaVersion y envía el objeto configuration completo que deseas guardar.
             Al retirar una selección puedes conservar sus bloques sin cambios u omitirlos para eliminarlos.
@@ -117,10 +118,12 @@ public interface DraftApiDoc {
         description = """
             Publica la versión guardada del borrador en modalidad DEMO o ENTITLEMENT sin iniciar un pago.
             Se requieren nombre, identificador del enlace, plan, tipo de evento activo y una revisión de plantilla
-            compatible. La configuración debe cumplir los requisitos de esa revisión.
+            compatible y admitida para publicación. Conservar una revisión en el borrador no garantiza que admita
+            nuevas publicaciones. La configuración debe cumplir los requisitos de la revisión seleccionada.
 
-            El servidor aplica los valores predeterminados a las preferencias omitidas, respeta los valores false
-            y determina las capacidades efectivas según la modalidad y el derecho utilizado. Repetir la solicitud
+            Una sección se muestra si la revisión la soporta, el servidor la autoriza y la preferencia resuelta
+            la habilita. Solo las preferencias omitidas heredan valores iniciales. Se respeta false explícito.
+            El servidor determina el cupo y la vigencia según la modalidad y el derecho utilizado. Repetir la solicitud
             con el mismo borrador, versión y modalidad devuelve la publicación original.
             """)
     @ApiResponses(value = {
@@ -142,7 +145,7 @@ public interface DraftApiDoc {
                 - `INVALID_NAME`, `INVALID_SLUG`: el nombre o el identificador del enlace no es válido.
                 - `INVALID_CONFIGURATION`: datos del evento inválidos o incompletos, o configuración incompatible con la revisión.
                 - `TEMPLATE_INCOMPATIBLE`: la revisión seleccionada no corresponde al plan o al tipo.
-                - `TEMPLATE_SCHEMA_UNSUPPORTED`: revisión, esquema de plantilla o valores iniciales incompatibles con la configuración.
+                - `TEMPLATE_SCHEMA_UNSUPPORTED`: la revisión no admite publicaciones nuevas o su esquema o valores iniciales son incompatibles.
                 """,
             content = @Content(mediaType = "application/json",
                 schema = @Schema(anyOf = { ApiError.class, ApiFieldsError.class }))),

@@ -1,6 +1,7 @@
 package com.ozcaar.invirtual.template.configuration;
 
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,14 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class AccentSectionsResolver implements TemplateConfigurationResolver {
+
+    private static final String COUNTDOWN = "countdown";
+    private static final String LOCATION = "location";
+
+    @Override
+    public List<String> supportedSections() {
+        return List.of(COUNTDOWN, LOCATION);
+    }
 
     private final EventConfigurationService configurations;
 
@@ -71,7 +80,7 @@ public class AccentSectionsResolver implements TemplateConfigurationResolver {
     }
 
     @Override
-    public void resolve(ObjectNode result, TemplateModel template, Event event) {
+    public void resolve(ObjectNode result, TemplateModel template, Event event, Set<String> availableSections) {
         var defaults = defaults(template);
         var data = read(result.deepCopy().retain("appearance", "sections"), template);
         String accent = data.appearance() == null ? null : data.appearance().accent();
@@ -80,13 +89,13 @@ public class AccentSectionsResolver implements TemplateConfigurationResolver {
         if (accent == null) accent = defaults.appearance().accent();
         if (countdown == null) countdown = defaults.sections().countdown();
         if (location == null) location = defaults.sections().location();
-        if (location) {
+        if (location && availableSections.contains(LOCATION)) {
             if (event.venue() == null || event.venue().name() == null) throw new GlobalBadRequestException("Falta event.venue.name.");
             if (event.venue().address() == null) throw new GlobalBadRequestException("Falta event.venue.address.");
         }
 
         // The private snapshot retains the venue even if the public section is hidden.
         result.putObject("appearance").put("accent", accent);
-        result.putObject("sections").put("countdown", countdown).put("location", location);
+        result.putObject("sections").put(COUNTDOWN, countdown).put(LOCATION, location);
     }
 }

@@ -9,7 +9,7 @@ import com.ozcaar.invirtual.template.model.TemplateModel;
 @Component
 public class LegacyTemplateResolver {
 
-    public boolean supports(TemplateModel template) {
+    public boolean recognizes(TemplateModel template) {
         return "OSC15_TEMP_VALIDATION_20261119".equals(template.getCode())
                 && template.getRevision() == 1 && template.getSchemaVersion() == 1;
     }
@@ -20,7 +20,10 @@ public class LegacyTemplateResolver {
         }
     }
 
-    public JsonNode resolve(JsonNode configuration) {
+    public JsonNode resolveDelivery(TemplateModel template, int version, JsonNode configuration) {
+        if (!recognizes(template) || version != 1) {
+            throw new GlobalBadRequestException("La compra no corresponde a una revisión recuperable.");
+        }
         validatePartial(configuration);
         if (!configuration.isEmpty()) {
             throw new GlobalBadRequestException("La publicación v1 requiere configuration igual a {}.");

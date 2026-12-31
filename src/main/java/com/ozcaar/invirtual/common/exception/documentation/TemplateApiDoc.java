@@ -19,7 +19,9 @@ public interface TemplateApiDoc {
             Indica planCode y, si ya elegiste tipo de evento, invitationTypeId. Cada revisión incluye los tipos
             compatibles, las versiones de configuración del borrador admitidas y las opciones visuales disponibles.
             Usa visualContract para interpretar visualOptions e initialConfiguration. El campo schemaVersion de la
-            plantilla identifica su esquema visual. El servidor comprueba la selección al guardar el borrador.
+            plantilla identifica su esquema visual. El servidor vuelve a comprobar la selección por identificador.
+            El catálogo muestra revisiones disponibles para nuevas selecciones. Una revisión conservada en un
+            borrador puede estar ausente de esta lista. Las preferencias visuales no otorgan permisos de uso.
             """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",

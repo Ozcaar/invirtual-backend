@@ -1,5 +1,9 @@
 package com.ozcaar.invirtual.draft.service;
 
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -20,16 +24,23 @@ public class PublicationConfigurationService {
 
     private final TemplateConfigurationRegistry registry;
 
-    record Resolved(int schemaVersion, JsonNode configuration, ObjectNode templateSnapshot) {
+    record Resolved(int schemaVersion, JsonNode configuration, ObjectNode templateSnapshot,
+            Optional<List<String>> availableSections) {
     }
 
-    Resolved resolve(DraftModel draft) {
+    Resolved resolve(DraftModel draft, boolean verifiedDelivery) {
         TemplateModel template = draft.getTemplate();
-        if (!registry.supports(template, draft.getInvitationType())) throw unsupportedTemplate();
+        if (!registry.supports(template, draft.getInvitationType())
+                && !(verifiedDelivery && registry.canKeepHistoricalSelection(template))) {
+            throw unsupportedTemplate();
+        }
+        var supported = registry.supportedSections(template);
+        var available = supported.map(PublicationCapabilities::available);
         JsonNode initial = template.getInitialConfiguration();
         JsonNode configuration;
         try {
-            configuration = registry.resolve(draft.getInvitationType(), template, draft.getSchemaVersion(), draft.getConfiguration());
+            configuration = registry.resolve(draft.getInvitationType(), template, draft.getSchemaVersion(),
+                    draft.getConfiguration(), available.map(Set::copyOf).orElseGet(Set::of), verifiedDelivery);
         } catch (GlobalBadRequestException ex) {
             throw invalid(ex.getMessage());
         }
@@ -41,7 +52,8 @@ public class PublicationConfigurationService {
         snapshot.put("name", template.getName());
         snapshot.put("schemaVersion", template.getSchemaVersion());
         snapshot.set("initialConfiguration", initial);
-        return new Resolved(draft.getSchemaVersion(), configuration, snapshot);
+        supported.ifPresent(sections -> PublicationCapabilities.writeSections(snapshot, "supportedSections", sections));
+        return new Resolved(draft.getSchemaVersion(), configuration, snapshot, available);
     }
 
     private DraftPublicationException invalid(String message) {

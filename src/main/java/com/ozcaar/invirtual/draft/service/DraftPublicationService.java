@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ozcaar.invirtual.auth.service.AuthService;
+import com.ozcaar.invirtual.billing.model.CheckoutAttemptModel;
 import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
 import com.ozcaar.invirtual.common.model.manytomany.UserInvitationModel;
 import com.ozcaar.invirtual.common.repository.UserInvitationRepository;
@@ -133,10 +134,8 @@ public class DraftPublicationService {
         ObjectNode capabilities = JsonNodeFactory.instance.objectNode();
         capabilities.put("maxPeople", invitation.getMaxPeople());
         capabilities.put("durationDays", entitlement == null ? DemoInvitationPolicy.DURATION_DAYS : entitlement.getDurationDays());
-        if (resolved.schemaVersion() == 2) {
-            // Both sections are basic capabilities, independent of the user's visibility preferences.
-            capabilities.putArray("availableSections").add("countdown").add("location");
-        }
+        resolved.availableSections().ifPresent(sections ->
+                PublicationCapabilities.writeSections(capabilities, "availableSections", sections));
         invitation.setCapabilitiesSnapshot(capabilities);
 
         // Persist the invitation before linking or consuming its entitlement.
@@ -153,6 +152,22 @@ public class DraftPublicationService {
     }
 
     Resolved preparePublication(DraftModel draft, UserModel user) {
+        return preparePublication(draft, user, false);
+    }
+
+    // The delivery transaction has already verified the order and locked the persisted attempt.
+    Resolved prepareDelivery(DraftModel draft, UserModel user, CheckoutAttemptModel attempt) {
+        if (attempt.getCreatedAt() == null || attempt.getStatus() != CheckoutAttemptModel.Status.PAID_PENDING
+                || !user.getUserId().equals(attempt.getUser().getUserId())
+                || !draft.getId().equals(attempt.getDraftId())
+                || !Objects.equals(draft.getVersion(), attempt.getDraftVersion())
+                || !attempt.getPlan().getId().equals(draft.getPlan().getId())) {
+            throw conflict("DRAFT_CHANGED", "El intento de compra no corresponde al borrador actual.");
+        }
+        return preparePublication(draft, user, true);
+    }
+
+    private Resolved preparePublication(DraftModel draft, UserModel user, boolean verifiedDelivery) {
         if (draft.getPlan() == null) throw invalid("PLAN_REQUIRED", "Selecciona un plan.");
         if (draft.getInvitationType() == null) throw invalid("TYPE_REQUIRED", "Selecciona un tipo de evento.");
         if (!draft.getInvitationType().isActive()) throw invalid("TYPE_INACTIVE", "El tipo de evento está desactivado.");
@@ -168,7 +183,7 @@ public class DraftPublicationService {
         boolean typeMatches = template.getInvitationTypes().stream()
                 .anyMatch(type -> type.getInvitationTypeId().equals(draft.getInvitationType().getInvitationTypeId()));
         if (!planMatches || !typeMatches) throw invalid("TEMPLATE_INCOMPATIBLE", "La plantilla no es compatible con el plan o tipo del borrador.");
-        Resolved resolved = publicationConfigurationService.resolve(draft);
+        Resolved resolved = publicationConfigurationService.resolve(draft, verifiedDelivery);
         if (userInvitationRepository.findByUserSupabaseIdAndInvitationName(user.getSupabaseId(), draft.getName().trim()).isPresent()) {
             throw conflict("NAME_IN_USE", "Ya tienes una invitación con ese nombre.");
         }

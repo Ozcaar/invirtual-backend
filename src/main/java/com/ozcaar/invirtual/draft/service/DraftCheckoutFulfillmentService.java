@@ -404,7 +404,7 @@ public class DraftCheckoutFulfillmentService {
         }
         Resolved resolved;
         try {
-            resolved = publicationService.preparePublication(draft, user);
+            resolved = publicationService.prepareDelivery(draft, user, attempt);
             if (entitlement != null) publicationService.validateEntitlement(entitlement, draft);
         } catch (DraftPublicationException ex) {
             requireReview(order, ex.getReason());

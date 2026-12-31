@@ -99,6 +99,9 @@ public class TemplateService {
         if (!compatiblePlan || template.getInvitationTypes().isEmpty() || !compatibleType) {
             throw new GlobalBadRequestException("La plantilla no es compatible con el plan o tipo seleccionados. Elige otra o envía templateId: null.");
         }
+        if (keptSelection && contracts.canKeepHistoricalSelection(template)) {
+            return template;
+        }
         if (!contracts.supports(template, type) || (type == null && template.getInvitationTypes().stream()
                 .noneMatch(it -> it.isActive() && contracts.supports(template, it)))) {
             throw new GlobalBadRequestException("La revisión no admite la configuración seleccionada.");
