@@ -23,17 +23,18 @@ public record DraftUpdateDTO(
         @Positive Integer invitationTypeId,
         @JsonProperty(value = "templateId", required = true)
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
-                description = "Enviar siempre: UUID para seleccionar o conservar; null para deseleccionar. Omitir el campo devuelve 400.")
+                description = "Envía un UUID para seleccionar o conservar la plantilla, o null para deseleccionarla. Omitir el campo devuelve 400.")
         UUID templateId,
         String slugUrl,
-        @Schema(description = "Debe coincidir con la versión de configuración original del borrador.",
+        @Schema(description = "Debe coincidir con la versión de configuración original del borrador. "
+                + "En v1 solo se puede publicar con configuration igual a {}.",
                 allowableValues = { "1", "2" })
         @NotNull @Positive Integer schemaVersion,
         @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
-                description = "Reemplaza todas las personalizaciones. Objeto libre en v1 o EventConfigurationV2 parcial "
-                        + "de hasta 16 KiB de JSON compacto UTF-8 en v2. Se conserva false y las claves omitidas quedan ausentes. "
-                        + "Cambiar templateId no fusiona ni reinicia la configuración. El editor deberá resolver "
-                        + "incompatibilidades visuales. La configuración no concede funcionalidades del plan.")
+                description = "Reemplaza la configuración completa. En v1 se admite cualquier objeto JSON. En v2 se admite un objeto "
+                        + "parcial de hasta 16 KiB de JSON compacto en UTF-8, sin propiedades desconocidas ni valores null. "
+                        + "Se conserva false y las claves omitidas quedan ausentes. Cambiar la plantilla no combina ni restablece "
+                        + "las preferencias. La configuración no concede permisos.")
         @NotNull JsonNode configuration) {
 
     public DraftUpdateDTO {

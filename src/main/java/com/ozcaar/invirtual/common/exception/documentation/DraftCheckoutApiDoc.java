@@ -20,21 +20,13 @@ public interface DraftCheckoutApiDoc {
 
     @Operation(summary = "Iniciar Checkout para publicar el borrador",
         description = """
-            Valida la versión persistida y resuelve el precio y descuento en el servidor. Si ya existe un intento
-            pendiente para la misma versión, reutiliza sus parámetros originales. Para cambiar la moneda o promoción,
-            cancela primero el intento abierto. Acepta tarjeta y descuentos del catálogo aplicados por el servidor.
+            Inicia un pago con tarjeta para publicar el borrador del usuario autenticado. Antes de crear un intento,
+            el servidor comprueba la versión, los requisitos de publicación y la disponibilidad de derechos.
+            Determina el precio y aplica los descuentos autorizados.
 
-            Antes de reservar un intento nuevo se aplican los requisitos de publicación. WEDDING_EDITORIAL revisión 1
-            requiere configuración v2 con fecha, zona horaria, ciudad y dos nombres. La introducción es opcional.
-            El recinto y la dirección se requieren solo si la ubicación queda habilitada al resolver las preferencias.
-            La compatibilidad v1 con configuration igual a {} se limita a OSC15_TEMP_VALIDATION_20261119,
-            revisión 1 y esquema de plantilla 1. Las revisiones desconocidas se rechazan.
-            Los intentos históricos se recuperan con su reserva original. La entrega verifica de nuevo la misma
-            versión del borrador. Un conflicto de publicación tras registrar la compra requiere revisión.
-
-            Requiere autenticación, app.draft-checkout.enabled=true y una clave compatible con el entorno de Stripe.
-            En LIVE también requiere habilitar la publicación de borradores y retirar las ventas del Checkout anterior.
-            El webhook firmado de Stripe procesa la entrega tras verificar la compra.
+            Un intento pendiente para la misma versión conserva sus parámetros originales. Para cambiar la moneda
+            o la promoción, cancela primero el intento abierto. Consulta el estado del intento para confirmar
+            la entrega. Si la compra se confirma pero existe un conflicto de publicación, se requiere revisión.
             """)
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Se registró un intento nuevo",
@@ -68,7 +60,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "Stripe rechazó la solicitud o no pudo confirmarse el resultado. Consulta el intento pendiente.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "Ventas pausadas, transición LIVE incompleta o credencial de Stripe incompatible.",
+        @ApiResponse(responseCode = "503", description = "CHECKOUT_DISABLED si las ventas están pausadas o CHECKOUT_STRIPE_UNAVAILABLE si el servicio de pago no está disponible.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -92,7 +84,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "No se pudo comprobar la sesión en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "La consulta a Stripe requiere configurar el entorno y la credencial del intento.",
+        @ApiResponse(responseCode = "503", description = "CHECKOUT_STRIPE_UNAVAILABLE. No se puede consultar la sesión de pago en este momento.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -117,7 +109,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "No se pudo comprobar la sesión en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "La consulta a Stripe requiere configurar el entorno y la credencial del intento.",
+        @ApiResponse(responseCode = "503", description = "CHECKOUT_STRIPE_UNAVAILABLE. No se puede consultar la sesión de pago en este momento.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
@@ -145,7 +137,7 @@ public interface DraftCheckoutApiDoc {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "502", description = "No se pudo confirmar la cancelación en Stripe",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
-        @ApiResponse(responseCode = "503", description = "La cancelación en Stripe requiere configurar el entorno y la credencial del intento.",
+        @ApiResponse(responseCode = "503", description = "El servicio de pago no está disponible para cancelar el intento.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))

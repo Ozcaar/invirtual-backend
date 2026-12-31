@@ -44,9 +44,9 @@ public interface InvitationApiDoc {
     })
     ResponseEntity<InvitationCreationContextReadDTO> getCreationContext();
 
-    @Operation(summary = "Crear nueva invitación", description = "Creación directa heredada. Devuelve 410 sin escrituras cuando app.draft-publication.enabled=true.")
+    @Operation(summary = "Crear una invitación directamente", description = "Crea una invitación sin un borrador previo cuando la creación directa está disponible.")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "201", description = "Invitación creada directamente con la publicación de borradores deshabilitada, que es el estado predeterminado",
+        @ApiResponse(responseCode = "201", description = "Invitación creada directamente",
             content = @Content(mediaType = "application/json",
                 schema = @Schema(implementation = InvitationReadDTO.class))),
         @ApiResponse(responseCode = "400", description = "JSON inválido, errores de campos o tipo de invitación desactivado",
@@ -61,14 +61,14 @@ public interface InvitationApiDoc {
         @ApiResponse(responseCode = "409", description = "El nombre o el identificador del enlace ya está en uso por el usuario",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "410",
-            description = "LEGACY_CREATION_DISABLED. Con app.draft-publication.enabled=true, la creación directa rechaza la solicitud válida sin crear una invitación ni consumir un derecho.",
+            description = "LEGACY_CREATION_DISABLED. La creación directa está retirada. Usa la publicación de borradores. La solicitud no crea una invitación ni consume derechos.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "500", description = "Error interno",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
     })
     ResponseEntity<InvitationReadDTO> createInvitation(@Valid @RequestBody InvitationCreateDTO invitation);
 
-    @Operation(summary = "Busca una invitación rol por ID", description = "Devuelve la invitación")
+    @Operation(summary = "Consultar una invitación por UUID", description = "Devuelve los datos de la invitación solicitada.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "",
             content = @Content(mediaType = "application/json",
@@ -82,7 +82,7 @@ public interface InvitationApiDoc {
     })
     ResponseEntity<InvitationReadDTO> getInvitation(UUID invitationUUID);
 
-    @Operation(summary = "Obtener lista de invitaciones", description = "Devuelve el listado de todas las invitaciones")
+    @Operation(summary = "Listar invitaciones", description = "Devuelve las invitaciones del usuario autenticado.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "",
             content = @Content(mediaType = "application/json",
@@ -112,7 +112,7 @@ public interface InvitationApiDoc {
     })
     ResponseEntity<InvitationReadDTO> updateInvitation(@PathVariable UUID invitationUUID, @Valid  @RequestBody InvitationUpdateDTO dto);
 
-    @Operation(summary = "Elimina una invitación por ID", description = "Elimina la invitación solicitada y devuelve una confirmación (NO CONTENT)")
+    @Operation(summary = "Eliminar una invitación por UUID", description = "Desactiva la invitación y devuelve una respuesta sin cuerpo.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "204", description = "Se eliminó correctamente"),
         @ApiResponse(responseCode = "401", description = "La petición carece de credenciales válidas",

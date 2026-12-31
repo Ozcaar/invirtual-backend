@@ -15,8 +15,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 public interface BillingApiDoc {
 
     @Operation(summary = "Iniciar Checkout anterior", deprecated = true,
-            description = "La creación de sesiones depende de app.legacy-checkout.enabled. Las sesiones existentes conservan su procesamiento.")
-    @ApiResponse(responseCode = "200", description = "Sesión anterior creada",
+            description = "Crea una sesión de pago mientras esta operación esté disponible. Su retirada no interrumpe el procesamiento de sesiones existentes.")
+    @ApiResponse(responseCode = "200", description = "Sesión de pago creada",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = CheckoutSessionReadDTO.class)))
     @ApiResponse(responseCode = "400", description = "Solicitud inválida",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
