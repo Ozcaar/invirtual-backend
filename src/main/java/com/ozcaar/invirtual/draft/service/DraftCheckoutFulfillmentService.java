@@ -27,6 +27,7 @@ import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
 import com.ozcaar.invirtual.draft.exception.DraftPublicationException;
 import com.ozcaar.invirtual.draft.model.DraftModel;
 import com.ozcaar.invirtual.draft.repository.DraftRepository;
+import com.ozcaar.invirtual.draft.service.PublicationConfigurationService.Resolved;
 import com.ozcaar.invirtual.entitlement.model.EntitlementModel;
 import com.ozcaar.invirtual.entitlement.repository.EntitlementRepository;
 import com.ozcaar.invirtual.entitlement.service.EntitlementService;
@@ -401,8 +402,9 @@ public class DraftCheckoutFulfillmentService {
             requireReview(order, "DRAFT_CHANGED");
             return;
         }
+        Resolved resolved;
         try {
-            publicationService.validateForPublication(draft, user);
+            resolved = publicationService.preparePublication(draft, user);
             if (entitlement != null) publicationService.validateEntitlement(entitlement, draft);
         } catch (DraftPublicationException ex) {
             requireReview(order, ex.getReason());
@@ -421,7 +423,7 @@ public class DraftCheckoutFulfillmentService {
                     attempt.getPlanNameSnapshot(), attempt.getMaxPeople(), attempt.getDurationDays());
             entitlement = entitlementService.grantFromCheckout(order, user, snapshot);
         }
-        publicationService.persistPublication(draft, user, entitlement, LocalDateTime.now());
+        publicationService.persistPublication(draft, user, entitlement, LocalDateTime.now(), resolved);
         markFulfilled(order, attempt);
     }
 

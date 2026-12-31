@@ -24,6 +24,7 @@ import com.ozcaar.invirtual.draft.dto.read.DraftPublishReadDTO.Capabilities;
 import com.ozcaar.invirtual.draft.exception.DraftPublicationException;
 import com.ozcaar.invirtual.draft.model.DraftModel;
 import com.ozcaar.invirtual.draft.repository.DraftRepository;
+import com.ozcaar.invirtual.draft.service.PublicationConfigurationService.Resolved;
 import com.ozcaar.invirtual.entitlement.model.EntitlementModel;
 import com.ozcaar.invirtual.entitlement.repository.EntitlementRepository;
 import com.ozcaar.invirtual.entitlement.service.EntitlementService;
@@ -50,6 +51,7 @@ public class DraftPublicationService {
     private final UserInvitationRepository userInvitationRepository;
     private final EntitlementRepository entitlementRepository;
     private final EntitlementService entitlementService;
+    private final PublicationConfigurationService publicationConfigurationService;
 
     @Value("${app.draft-publication.enabled:false}")
     private boolean enabled;
@@ -84,7 +86,7 @@ public class DraftPublicationService {
         if (checkoutAttemptRepository.findPendingByUserId(user.getUserId()).isPresent()) {
             throw conflict("CHECKOUT_IN_PROGRESS", "Resuelve el Checkout pendiente antes de publicar el borrador.");
         }
-        validateForPublication(draft, user);
+        Resolved resolved = preparePublication(draft, user);
 
         EntitlementModel entitlement = null;
         if (request.mode() == Mode.DEMO) {
@@ -105,10 +107,11 @@ public class DraftPublicationService {
             throw conflict("DEMO_NOT_ELIGIBLE", "Ya tienes otra demostración activa y vigente.");
         }
 
-        return toDto(persistPublication(draft, user, entitlement, now), false);
+        return toDto(persistPublication(draft, user, entitlement, now, resolved), false);
     }
 
-    InvitationModel persistPublication(DraftModel draft, UserModel user, EntitlementModel entitlement, LocalDateTime now) {
+    InvitationModel persistPublication(DraftModel draft, UserModel user, EntitlementModel entitlement,
+            LocalDateTime now, Resolved resolved) {
         InvitationModel invitation = new InvitationModel();
         invitation.setName(draft.getName().trim());
         invitation.setSlugUrl(InvitationService.toSlug(draft.getSlugUrl()));
@@ -117,9 +120,9 @@ public class DraftPublicationService {
         invitation.setSourceDraftVersion(draft.getVersion());
         invitation.setSelectedPlan(draft.getPlan());
         invitation.setTemplate(draft.getTemplate());
-        invitation.setTemplateSnapshot(templateSnapshot(draft.getTemplate()));
-        invitation.setConfiguration(draft.getConfiguration().deepCopy());
-        invitation.setSchemaVersion(draft.getSchemaVersion());
+        invitation.setTemplateSnapshot(resolved.templateSnapshot());
+        invitation.setConfiguration(resolved.configuration());
+        invitation.setSchemaVersion(resolved.schemaVersion());
         invitation.setCreationDate(now);
         invitation.setActive(true);
         if (entitlement == null) {
@@ -130,6 +133,10 @@ public class DraftPublicationService {
         ObjectNode capabilities = JsonNodeFactory.instance.objectNode();
         capabilities.put("maxPeople", invitation.getMaxPeople());
         capabilities.put("durationDays", entitlement == null ? DemoInvitationPolicy.DURATION_DAYS : entitlement.getDurationDays());
+        if (resolved.schemaVersion() == 2) {
+            // Both sections are basic capabilities, independent of the user's visibility preferences.
+            capabilities.putArray("availableSections").add("countdown").add("location");
+        }
         invitation.setCapabilitiesSnapshot(capabilities);
 
         // Persist the invitation before linking or consuming its entitlement.
@@ -145,7 +152,7 @@ public class DraftPublicationService {
         return invitation;
     }
 
-    void validateForPublication(DraftModel draft, UserModel user) {
+    Resolved preparePublication(DraftModel draft, UserModel user) {
         if (draft.getPlan() == null) throw invalid("PLAN_REQUIRED", "Selecciona un plan.");
         if (draft.getInvitationType() == null) throw invalid("TYPE_REQUIRED", "Selecciona un tipo de evento.");
         if (!draft.getInvitationType().isActive()) throw invalid("TYPE_INACTIVE", "El tipo de evento está desactivado.");
@@ -154,12 +161,6 @@ public class DraftPublicationService {
         }
         String slug = InvitationService.toSlug(draft.getSlugUrl());
         if (slug.length() < 3 || slug.length() > 50) throw invalid("INVALID_SLUG", "El identificador del enlace debe tener entre 3 y 50 caracteres.");
-        // Publication v1 accepts only empty personalizations; JSON never grants plan features.
-        JsonNode configuration = draft.getConfiguration();
-        if (!Integer.valueOf(1).equals(draft.getSchemaVersion()) || configuration == null
-                || !configuration.isObject() || configuration.size() != 0) {
-            throw invalid("INVALID_CONFIGURATION", "La publicación v1 solo admite schemaVersion: 1 y configuration: {}. Conserva el borrador para corregirlo.");
-        }
         TemplateModel template = draft.getTemplate();
         if (template == null) throw invalid("TEMPLATE_REQUIRED", "Selecciona una plantilla antes de publicar.");
         // Inactive revisions already selected by the draft remain valid.
@@ -167,16 +168,14 @@ public class DraftPublicationService {
         boolean typeMatches = template.getInvitationTypes().stream()
                 .anyMatch(type -> type.getInvitationTypeId().equals(draft.getInvitationType().getInvitationTypeId()));
         if (!planMatches || !typeMatches) throw invalid("TEMPLATE_INCOMPATIBLE", "La plantilla no es compatible con el plan o tipo del borrador.");
-        JsonNode initial = template.getInitialConfiguration();
-        if (template.getSchemaVersion() != 1 || initial == null || !initial.isObject()) {
-            throw invalid("TEMPLATE_SCHEMA_UNSUPPORTED", "La definición de plantilla no tiene un formato de publicación v1 válido.");
-        }
+        Resolved resolved = publicationConfigurationService.resolve(draft);
         if (userInvitationRepository.findByUserSupabaseIdAndInvitationName(user.getSupabaseId(), draft.getName().trim()).isPresent()) {
             throw conflict("NAME_IN_USE", "Ya tienes una invitación con ese nombre.");
         }
         if (userInvitationRepository.existsByUserSupabaseIdAndInvitationSlugUrl(user.getSupabaseId(), slug)) {
             throw conflict("SLUG_IN_USE", "El identificador del enlace ya está en uso.");
         }
+        return resolved;
     }
 
     void validateEntitlement(EntitlementModel entitlement, DraftModel draft) {
@@ -189,18 +188,6 @@ public class DraftPublicationService {
                 || entitlement.getDurationDays() == null || entitlement.getDurationDays() <= 0) {
             throw conflict("ENTITLEMENT_INVALID", "El derecho no está disponible o sus capacidades no son válidas.");
         }
-    }
-
-    private ObjectNode templateSnapshot(TemplateModel template) {
-        ObjectNode snapshot = JsonNodeFactory.instance.objectNode();
-        snapshot.put("id", template.getId().toString());
-        snapshot.put("code", template.getCode());
-        snapshot.put("revision", template.getRevision());
-        snapshot.put("name", template.getName());
-        snapshot.put("schemaVersion", template.getSchemaVersion());
-        // Archive visual defaults separately: they do not authorize any functionality.
-        snapshot.set("initialConfiguration", template.getInitialConfiguration());
-        return snapshot;
     }
 
     private DraftPublishReadDTO toDto(InvitationModel invitation, boolean replayed) {

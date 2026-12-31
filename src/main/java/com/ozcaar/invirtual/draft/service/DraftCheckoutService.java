@@ -161,7 +161,8 @@ public class DraftCheckoutService {
         if (!Objects.equals(draft.getVersion(), request.version())) {
             throw failure(HttpStatus.CONFLICT, "DRAFT_CHANGED", "El borrador cambió. Recupéralo antes de iniciar Checkout.");
         }
-        publicationService.validateForPublication(draft, user);
+        // Resolve before reserving a new payment. Pending attempts keep their original parameters.
+        publicationService.preparePublication(draft, user);
         entitlementRepository.findAvailableForUpdate(user.getSupabaseId(), Pageable.unpaged()).stream()
                 .findFirst().ifPresent(entitlement -> {
                     publicationService.validateEntitlement(entitlement, draft);

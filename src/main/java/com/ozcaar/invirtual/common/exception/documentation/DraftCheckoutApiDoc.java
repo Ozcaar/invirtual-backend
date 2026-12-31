@@ -24,6 +24,14 @@ public interface DraftCheckoutApiDoc {
             pendiente para la misma versión, reutiliza sus parámetros originales. Para cambiar la moneda o promoción,
             cancela primero el intento abierto. Acepta tarjeta y descuentos del catálogo aplicados por el servidor.
 
+            Antes de reservar un intento nuevo se aplican los requisitos de publicación. WEDDING_EDITORIAL revisión 1
+            requiere configuración v2 con fecha, zona horaria, ciudad y dos nombres. La introducción es opcional.
+            El recinto y la dirección se requieren solo si la ubicación queda habilitada al resolver las preferencias.
+            La compatibilidad v1 con configuration igual a {} se limita a OSC15_TEMP_VALIDATION_20261119,
+            revisión 1 y esquema de plantilla 1. Las revisiones desconocidas se rechazan.
+            Los intentos históricos se recuperan con su reserva original. La entrega verifica de nuevo la misma
+            versión del borrador. Un conflicto de publicación tras registrar la compra requiere revisión.
+
             Requiere autenticación, app.draft-checkout.enabled=true y una clave compatible con el entorno de Stripe.
             En LIVE también requiere habilitar la publicación de borradores y retirar las ventas del Checkout anterior.
             El webhook firmado de Stripe procesa la entrega tras verificar la compra.
@@ -40,7 +48,9 @@ public interface DraftCheckoutApiDoc {
             headers = @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DraftCheckoutReadDTO.class))),
         @ApiResponse(responseCode = "400",
-            description = "JSON o campos inválidos, borrador no publicable, plan inactivo o promoción no disponible.",
+            description = "JSON o campos inválidos, borrador no publicable, plan inactivo o promoción no disponible. "
+                    + "INVALID_CONFIGURATION indica una configuración de evento inválida, incompleta o incompatible con la revisión. "
+                    + "TEMPLATE_SCHEMA_UNSUPPORTED indica una revisión, esquema o valores iniciales incompatibles.",
             content = @Content(mediaType = "application/json", schema = @Schema(anyOf = {ApiError.class, ApiFieldsError.class}))),
         @ApiResponse(responseCode = "401", description = "Token ausente, inválido o expirado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class))),

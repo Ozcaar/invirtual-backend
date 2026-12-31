@@ -37,20 +37,30 @@ public class EventConfigurationService {
             .build();
 
     public void validate(Integer schemaVersion, JsonNode configuration) {
-        if (!Integer.valueOf(1).equals(schemaVersion) && !Integer.valueOf(2).equals(schemaVersion)) {
+        if (Integer.valueOf(1).equals(schemaVersion)) {
+            requireObject(configuration);
+        } else if (Integer.valueOf(2).equals(schemaVersion)) {
+            validateV2(configuration);
+        } else {
             throw new GlobalBadRequestException("Las versiones de configuración admitidas son 1 y 2.");
         }
-        if (configuration == null || !configuration.isObject()) {
-            throw new GlobalBadRequestException("La configuración debe ser un objeto JSON.");
-        }
-        if (schemaVersion == 1) return;
+    }
 
+    EventConfigurationV2 validateV2(JsonNode configuration) {
+        requireObject(configuration);
         EventConfigurationV2 data = readV2(configuration);
         if (data.event() != null) validateEvent(data.event());
         if (data.wedding() != null) validateWedding(data.wedding());
         if (data.appearance() != null && data.appearance().accent() != null
                 && !ACCENTS.contains(data.appearance().accent())) {
             throw new GlobalBadRequestException("Los valores admitidos para appearance.accent son burgundy y olive.");
+        }
+        return data;
+    }
+
+    private void requireObject(JsonNode configuration) {
+        if (configuration == null || !configuration.isObject()) {
+            throw new GlobalBadRequestException("La configuración debe ser un objeto JSON.");
         }
     }
 

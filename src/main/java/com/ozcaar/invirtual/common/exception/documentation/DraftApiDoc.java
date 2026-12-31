@@ -31,7 +31,8 @@ public interface DraftApiDoc {
               compacto UTF-8. Todos los campos son opcionales. Se rechazan propiedades desconocidas y valores null.
               Si se envían startsAt y timeZone, la hora y su desplazamiento deben ser válidos en esa zona.
 
-            La configuración v2 solo se admite para guardar y editar borradores. La publicación sigue requiriendo v1 con {}.
+            Para Wedding Editorial r1 elige schemaVersion 2 desde la creación. La configuración puede estar incompleta
+            hasta publicar o iniciar Checkout. La publicación v1 está reservada a revisiones históricas reconocidas.
             """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Borrador creado",
@@ -119,8 +120,18 @@ public interface DraftApiDoc {
 
     @Operation(summary = "Publicar el borrador persistido",
         description = """
-            Publica con la modalidad explícita DEMO o ENTITLEMENT. El borrador debe tener schemaVersion 1 y
-            configuration igual a {}. Las capacidades proceden de la modalidad y la operación no inicia un pago.
+            Publica con la modalidad explícita DEMO o ENTITLEMENT sin iniciar un pago. El servidor determina
+            las capacidades efectivas. La cuenta regresiva y la ubicación están disponibles en ambas modalidades v2.
+
+            WEDDING_EDITORIAL revisión 1, esquema de plantilla 1, requiere configuración de evento v2.
+            Indica event.startsAt con desplazamiento, event.timeZone compatible, event.city y dos nombres en
+            wedding.couple. wedding.introduction es opcional. La revisión debe definir appearance.accent,
+            sections.countdown y sections.location. Solo se heredan las preferencias omitidas. Se respeta false.
+            Si la ubicación queda habilitada, se requieren event.venue.name y event.venue.address.
+            El recinto se conserva en la configuración privada incluso cuando la ubicación está oculta.
+
+            La publicación v1 solo admite configuration igual a {} con OSC15_TEMP_VALIDATION_20261119,
+            revisión 1 y esquema de plantilla 1. Las revisiones desconocidas se rechazan.
 
             Requiere app.draft-publication.enabled=true. La publicación está deshabilitada por defecto y,
             en ese estado, una solicitud válida devuelve 503 incluso si coincide con una publicación anterior.
@@ -142,9 +153,9 @@ public interface DraftApiDoc {
                 - `PLAN_INACTIVE`: un plan inactivo impide una demo o una publicación que requiere una compra nueva.
                 - `TYPE_INACTIVE`: el tipo de invitación está desactivado.
                 - `INVALID_NAME`, `INVALID_SLUG`: el nombre o el identificador del enlace no es válido.
-                - `INVALID_CONFIGURATION`: el borrador no tiene schemaVersion 1 y configuration igual a {}.
+                - `INVALID_CONFIGURATION`: datos del evento inválidos o incompletos, o configuración incompatible con la revisión.
                 - `TEMPLATE_INCOMPATIBLE`: la revisión seleccionada no corresponde al plan o al tipo.
-                - `TEMPLATE_SCHEMA_UNSUPPORTED`: la definición de la revisión no es un objeto de versión 1.
+                - `TEMPLATE_SCHEMA_UNSUPPORTED`: revisión, esquema de plantilla o valores iniciales incompatibles con la configuración.
                 """,
             content = @Content(mediaType = "application/json",
                 schema = @Schema(anyOf = { ApiError.class, ApiFieldsError.class }))),
