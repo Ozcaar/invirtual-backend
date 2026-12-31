@@ -5,7 +5,6 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.ozcaar.invirtual.draft.dto.configuration.EventConfigurationV2;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
@@ -30,7 +29,7 @@ public record DraftUpdateDTO(
                 + "En v1 solo se puede publicar con configuration igual a {}.",
                 allowableValues = { "1", "2" })
         @NotNull @Positive Integer schemaVersion,
-        @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
+        @Schema(type = "object", implementation = Map.class,
                 description = "Reemplaza la configuración completa. En v1 se admite cualquier objeto JSON. En v2 se admite un objeto "
                         + "parcial de hasta 16 KiB de JSON compacto en UTF-8, sin propiedades desconocidas ni valores null. "
                         + "Se conserva false y las claves omitidas quedan ausentes. Cambiar la plantilla no combina ni restablece "

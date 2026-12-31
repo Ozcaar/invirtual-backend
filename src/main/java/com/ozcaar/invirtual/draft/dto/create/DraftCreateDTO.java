@@ -5,7 +5,6 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.ozcaar.invirtual.draft.dto.configuration.EventConfigurationV2;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
@@ -22,7 +21,7 @@ public record DraftCreateDTO(
                 + "con la revisión elegida para publicar. En v1 solo se puede publicar con configuration igual a {}.",
                 allowableValues = { "1", "2" }, defaultValue = "1")
         @Positive Integer schemaVersion,
-        @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
+        @Schema(type = "object", implementation = Map.class,
                 description = "Si se omite, se guarda {}. En v1 se admite cualquier objeto JSON. En v2 se admite un objeto "
                         + "parcial de hasta 16 KiB de JSON compacto en UTF-8, incluido {}. Se rechazan propiedades desconocidas "
                         + "y valores null. Si se indican fecha y zona horaria, la hora y su desplazamiento deben ser válidos en esa zona.")

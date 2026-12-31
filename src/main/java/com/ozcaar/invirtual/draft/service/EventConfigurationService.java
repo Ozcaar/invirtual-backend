@@ -24,7 +24,6 @@ public class EventConfigurationService {
 
     private static final int MAX_V2_BYTES = 16 * 1024;
     private static final Set<String> TIME_ZONES = ZoneId.getAvailableZoneIds();
-    private static final Set<String> ACCENTS = Set.of("burgundy", "olive");
     private static final Pattern MARKUP = Pattern.compile("<[a-zA-Z/!?]");
     private static final JsonMapper V2_MAPPER = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -36,41 +35,18 @@ public class EventConfigurationService {
                     .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
             .build();
 
-    public void validate(Integer schemaVersion, JsonNode configuration) {
-        if (Integer.valueOf(1).equals(schemaVersion)) {
-            requireObject(configuration);
-        } else if (Integer.valueOf(2).equals(schemaVersion)) {
-            validateV2(configuration);
-        } else {
-            throw new GlobalBadRequestException("Las versiones de configuración admitidas son 1 y 2.");
-        }
-    }
-
-    EventConfigurationV2 validateV2(JsonNode configuration) {
-        requireObject(configuration);
-        EventConfigurationV2 data = readV2(configuration);
-        if (data.event() != null) validateEvent(data.event());
-        if (data.wedding() != null) validateWedding(data.wedding());
-        if (data.appearance() != null && data.appearance().accent() != null
-                && !ACCENTS.contains(data.appearance().accent())) {
-            throw new GlobalBadRequestException("Los valores admitidos para appearance.accent son burgundy y olive.");
-        }
-        return data;
-    }
-
-    private void requireObject(JsonNode configuration) {
+    public <T extends EventConfigurationV2> T validateV2(JsonNode configuration, Class<T> contract) {
         if (configuration == null || !configuration.isObject()) {
             throw new GlobalBadRequestException("La configuración debe ser un objeto JSON.");
         }
-    }
-
-    private EventConfigurationV2 readV2(JsonNode configuration) {
         validateStructure(configuration, 0);
         try {
             if (V2_MAPPER.writeValueAsBytes(configuration).length > MAX_V2_BYTES) {
                 throw new GlobalBadRequestException("La configuración v2 supera el límite de 16 KiB.");
             }
-            return V2_MAPPER.treeToValue(configuration, EventConfigurationV2.class);
+            T data = V2_MAPPER.treeToValue(configuration, contract);
+            if (data.event() != null) validateEvent(data.event());
+            return data;
         } catch (JsonProcessingException ex) {
             throw new GlobalBadRequestException("La configuración v2 contiene una propiedad o un tipo de dato no admitido.");
         }
@@ -113,18 +89,7 @@ public class EventConfigurationService {
         }
     }
 
-    private void validateWedding(EventConfigurationV2.Wedding wedding) {
-        validateText("wedding.introduction", wedding.introduction(), 2000);
-        if (wedding.couple() == null) return;
-        if (wedding.couple().isEmpty() || wedding.couple().size() > 2) {
-            throw new GlobalBadRequestException("wedding.couple debe contener uno o dos nombres.");
-        }
-        for (String name : wedding.couple()) {
-            validateText("wedding.couple", name, 100);
-        }
-    }
-
-    private void validateText(String field, String value, int maxLength) {
+    public static void validateText(String field, String value, int maxLength) {
         if (value == null) return;
         if (value.isBlank() || value.indexOf('\0') >= 0 || MARKUP.matcher(value).find()
                 || value.codePointCount(0, value.length()) > maxLength) {

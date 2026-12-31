@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.ozcaar.invirtual.draft.dto.configuration.EventConfigurationV2;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -19,9 +18,9 @@ public record DraftReadDTO(
         SelectedTemplate template,
         String slugUrl,
         @Schema(description = "Versión de la configuración del evento, independiente del esquema de la plantilla.",
-                allowableValues = { "1", "2" })
+                allowableValues = { "1", "2" }, requiredMode = Schema.RequiredMode.REQUIRED)
         Integer schemaVersion,
-        @Schema(type = "object", anyOf = { Map.class, EventConfigurationV2.class },
+        @Schema(type = "object", implementation = Map.class, requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "Configuración guardada sin aplicar valores predeterminados. "
                         + "En v1 contiene un objeto JSON libre. En v2 contiene los campos admitidos que se hayan guardado.")
         JsonNode configuration,
