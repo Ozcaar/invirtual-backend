@@ -24,7 +24,10 @@ public interface DraftApiDoc {
     @Operation(summary = "Crear borrador",
         description = """
             Crea el único borrador del usuario autenticado con el plan elegido. El tipo de evento y la plantilla
-            son opcionales. Elige la versión de configuración al crear el borrador. Puedes guardar datos parciales
+            son opcionales. Elige la versión de configuración al crear el borrador. En v2 puedes guardar datos comunes
+            sin seleccionar tipo ni plantilla. Para añadir contenido específico selecciona un tipo con contrato
+            de contenido y para añadir preferencias visuales elige una revisión compatible. Consulta los contratos
+            y las opciones admitidas en los catálogos de tipos y plantillas. Puedes guardar datos parciales
             y completarlos antes de publicar o iniciar Checkout. Guardar el borrador no reserva ni consume derechos.
             """)
     @ApiResponses(value = {
@@ -68,6 +71,8 @@ public interface DraftApiDoc {
             o conservar una plantilla, o con null para deseleccionarla.
 
             Conserva el mismo schemaVersion y envía el objeto configuration completo que deseas guardar.
+            Al retirar una selección puedes conservar sus bloques sin cambios u omitirlos para eliminarlos.
+            Para editarlos, selecciona una referencia compatible. El servidor valida el contrato según el tipo y la revisión.
             Las preferencias omitidas quedan sin definir y se conservan los valores false explícitos.
             """)
     @ApiResponses(value = {

@@ -1,13 +1,12 @@
-package com.ozcaar.invirtual.draft.dto.configuration;
+package com.ozcaar.invirtual.invitation.configuration;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
-public interface EventConfigurationV2 {
-
-    Event event();
+@Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+public record EventConfigurationV2(Event event) {
 
     @Schema(name = "EventDataV2", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-    record Event(
+    public record Event(
             @Schema(description = "Fecha y hora del evento en ISO 8601 con desplazamiento UTC. "
                     + "Debe coincidir con la zona horaria si se indica.", example = "2027-11-06T17:00:00-06:00")
             String startsAt,
@@ -18,7 +17,7 @@ public interface EventConfigurationV2 {
     }
 
     @Schema(name = "EventVenueV2", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-    record Venue(
+    public record Venue(
             @Schema(minLength = 1, maxLength = 150) String name,
             @Schema(minLength = 1, maxLength = 300) String address) {
     }

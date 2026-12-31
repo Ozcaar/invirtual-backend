@@ -15,7 +15,12 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 public interface TemplateApiDoc {
 
     @Operation(summary = "Consultar plantillas disponibles",
-        description = "Filtra por planCode obligatorio e invitationTypeId opcional. La configuración inicial describe preferencias visuales.")
+        description = """
+            Indica planCode y, si ya elegiste tipo de evento, invitationTypeId. Cada revisión incluye los tipos
+            compatibles, las versiones de configuración del borrador admitidas y las opciones visuales disponibles.
+            Usa visualContract para interpretar visualOptions e initialConfiguration. El campo schemaVersion de la
+            plantilla identifica su esquema visual. El servidor comprueba la selección al guardar el borrador.
+            """)
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",
             description = "Revisiones activas compatibles, ordenadas por posición, nombre y código. La lista puede estar vacía.",

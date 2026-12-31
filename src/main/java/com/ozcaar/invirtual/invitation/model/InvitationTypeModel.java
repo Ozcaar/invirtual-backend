@@ -23,6 +23,20 @@ public class InvitationTypeModel {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "content_contract_code", length = 80, updatable = false)
+    private String contentContractCode;
+
+    @Column(name = "content_contract_version", updatable = false)
+    private Integer contentContractVersion;
+
+    public String getContentContractCode() {
+        return contentContractCode;
+    }
+
+    public Integer getContentContractVersion() {
+        return contentContractVersion;
+    }
+
     // Getters & setters
 
     public Integer getInvitationTypeId() {

@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ozcaar.invirtual.common.exception.global.GlobalBadRequestException;
-import com.ozcaar.invirtual.draft.configuration.TemplateConfigurationRegistry;
+import com.ozcaar.invirtual.template.configuration.TemplateConfigurationRegistry;
 import com.ozcaar.invirtual.draft.exception.DraftPublicationException;
 import com.ozcaar.invirtual.draft.model.DraftModel;
 import com.ozcaar.invirtual.template.model.TemplateModel;
@@ -25,16 +25,11 @@ public class PublicationConfigurationService {
 
     Resolved resolve(DraftModel draft) {
         TemplateModel template = draft.getTemplate();
-        var resolver = registry.find(template).orElseThrow(this::unsupportedTemplate);
+        if (!registry.supports(template, draft.getInvitationType())) throw unsupportedTemplate();
         JsonNode initial = template.getInitialConfiguration();
-        if (initial == null || !initial.isObject()) throw unsupportedTemplate();
-        if (!Integer.valueOf(resolver.configurationVersion()).equals(draft.getSchemaVersion())) {
-            throw invalid("La versión de configuración no es compatible con la revisión seleccionada.");
-        }
-
         JsonNode configuration;
         try {
-            configuration = resolver.resolve(draft.getConfiguration(), initial);
+            configuration = registry.resolve(draft.getInvitationType(), template, draft.getSchemaVersion(), draft.getConfiguration());
         } catch (GlobalBadRequestException ex) {
             throw invalid(ex.getMessage());
         }

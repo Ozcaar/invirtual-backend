@@ -17,7 +17,7 @@ import com.ozcaar.invirtual.billing.repository.CheckoutAttemptRepository;
 import com.ozcaar.invirtual.common.exception.global.ConflictException;
 import com.ozcaar.invirtual.common.exception.global.GlobalBadRequestException;
 import com.ozcaar.invirtual.common.exception.global.NotFoundException;
-import com.ozcaar.invirtual.draft.configuration.TemplateConfigurationRegistry;
+import com.ozcaar.invirtual.template.configuration.TemplateConfigurationRegistry;
 import com.ozcaar.invirtual.draft.dto.create.DraftCreateDTO;
 import com.ozcaar.invirtual.draft.dto.read.DraftReadDTO;
 import com.ozcaar.invirtual.draft.dto.read.DraftReadDTO.EntitlementPlanMatch;
@@ -62,7 +62,7 @@ public class DraftService {
         PlanModel plan = resolvePlan(dto.planCode(), null, entitlement);
         InvitationTypeModel type = resolveType(dto.invitationTypeId(), null);
         TemplateModel template = templateService.resolveSelection(dto.templateId(), plan, type, null);
-        configurations.validateDraft(template, dto.schemaVersion(), dto.configuration());
+        configurations.validateDraft(type, template, dto.schemaVersion(), dto.configuration(), null);
         String slug = normalizeSlug(dto.slugUrl());
 
         DraftModel draft = new DraftModel();
@@ -112,7 +112,7 @@ public class DraftService {
         PlanModel plan = resolvePlan(dto.planCode(), draft.getPlan(), entitlement);
         InvitationTypeModel type = resolveType(dto.invitationTypeId(), draft.getInvitationType());
         TemplateModel template = templateService.resolveSelection(dto.templateId(), plan, type, draft.getTemplate());
-        configurations.validateDraft(template, dto.schemaVersion(), dto.configuration());
+        configurations.validateDraft(type, template, dto.schemaVersion(), dto.configuration(), draft.getConfiguration());
         String slug = normalizeSlug(dto.slugUrl());
 
         draft.setPlan(plan);

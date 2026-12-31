@@ -61,6 +61,20 @@ public class TemplateModel {
     @Column(name = "schema_version", nullable = false, updatable = false)
     private int schemaVersion;
 
+    @Column(name = "visual_contract_code", length = 80, updatable = false)
+    private String visualContractCode;
+
+    @Column(name = "visual_contract_version", updatable = false)
+    private Integer visualContractVersion;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "visual_options", columnDefinition = "jsonb", updatable = false)
+    private JsonNode visualOptions;
+
+    public JsonNode getVisualOptions() {
+        return visualOptions == null ? null : visualOptions.deepCopy();
+    }
+
     @Setter
     @Column(nullable = false)
     private boolean active;

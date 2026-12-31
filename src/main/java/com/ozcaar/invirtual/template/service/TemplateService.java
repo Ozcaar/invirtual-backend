@@ -2,6 +2,7 @@ package com.ozcaar.invirtual.template.service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -16,7 +17,9 @@ import com.ozcaar.invirtual.invitation.model.InvitationTypeModel;
 import com.ozcaar.invirtual.invitation.repository.InvitationTypeRepository;
 import com.ozcaar.invirtual.plan.model.PlanModel;
 import com.ozcaar.invirtual.plan.repository.PlanRepository;
+import com.ozcaar.invirtual.template.configuration.TemplateConfigurationRegistry;
 import com.ozcaar.invirtual.template.dto.read.TemplateReadDTO;
+import com.ozcaar.invirtual.template.dto.read.TemplateReadDTO.VisualContract;
 import com.ozcaar.invirtual.template.model.TemplateModel;
 import com.ozcaar.invirtual.template.repository.TemplateRepository;
 import com.ozcaar.invirtual.user.model.UserModel;
@@ -28,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class TemplateService {
 
+    private final TemplateConfigurationRegistry contracts;
     private final TemplateRepository templateRepository;
     private final PlanRepository planRepository;
     private final InvitationTypeRepository invitationTypeRepository;
@@ -59,12 +63,25 @@ public class TemplateService {
             if (!type.isActive()) throw new GlobalBadRequestException("El tipo de invitación seleccionado está desactivado.");
         }
         return templateRepository.findAvailable(plan.getId(), invitationTypeId).stream()
-                .map(template -> new TemplateReadDTO(template.getId(), template.getCode(), template.getRevision(),
-                        template.getName(), template.getDescription(), template.getThumbnailUrl(),
-                        template.getPlans().stream().map(PlanModel::getCode).sorted().toList(),
-                        template.getInvitationTypes().stream().map(InvitationTypeModel::getInvitationTypeId).sorted().toList(),
-                        template.getSchemaVersion(), template.getInitialConfiguration()))
+                .map(this::toCatalogEntry)
+                .filter(Objects::nonNull)
+                .filter(entry -> invitationTypeId == null || entry.invitationTypeIds().contains(invitationTypeId))
                 .toList();
+    }
+
+    private TemplateReadDTO toCatalogEntry(TemplateModel template) {
+        var supportedTypes = template.getInvitationTypes().stream()
+                .filter(InvitationTypeModel::isActive)
+                .filter(type -> contracts.supports(template, type))
+                .map(InvitationTypeModel::getInvitationTypeId).sorted().toList();
+        if (supportedTypes.isEmpty()) return null;
+        var visual = template.getVisualContractCode() == null ? null
+                : new VisualContract(template.getVisualContractCode(), template.getVisualContractVersion());
+        return new TemplateReadDTO(template.getId(), template.getCode(), template.getRevision(),
+                template.getName(), template.getDescription(), template.getThumbnailUrl(),
+                template.getPlans().stream().map(PlanModel::getCode).sorted().toList(),
+                supportedTypes, template.getSchemaVersion(), template.getInitialConfiguration(), visual,
+                List.of(contracts.configurationVersion(template)), template.getVisualOptions());
     }
 
     public TemplateModel resolveSelection(UUID templateId, PlanModel plan, InvitationTypeModel type,
@@ -81,6 +98,10 @@ public class TemplateService {
                 .anyMatch(it -> it.getInvitationTypeId().equals(type.getInvitationTypeId()));
         if (!compatiblePlan || template.getInvitationTypes().isEmpty() || !compatibleType) {
             throw new GlobalBadRequestException("La plantilla no es compatible con el plan o tipo seleccionados. Elige otra o envía templateId: null.");
+        }
+        if (!contracts.supports(template, type) || (type == null && template.getInvitationTypes().stream()
+                .noneMatch(it -> it.isActive() && contracts.supports(template, it)))) {
+            throw new GlobalBadRequestException("La revisión no admite la configuración seleccionada.");
         }
         return template;
     }

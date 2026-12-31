@@ -14,7 +14,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 
 public interface InvitationTypeApiDoc {
 
-    @Operation(summary = "Obtener tipos de invitación activos", description = "Consulta autenticada del catálogo de tipos de invitación.")
+    @Operation(summary = "Obtener tipos de invitación activos", description = "Devuelve los tipos activos y su contrato de contenido, cuando está disponible. "
+            + "Usa configurationVersion para identificar la versión de configuración del borrador. "
+            + "Sin contrato de contenido solo se admiten datos comunes del evento en v2.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",
             description = "Tipos de invitación activos, ordenados por nombre. La lista puede estar vacía.",

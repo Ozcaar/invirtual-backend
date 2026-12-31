@@ -1,4 +1,4 @@
-package com.ozcaar.invirtual.draft.service;
+package com.ozcaar.invirtual.invitation.configuration;
 
 import java.time.DateTimeException;
 import java.time.OffsetDateTime;
@@ -17,7 +17,6 @@ import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.type.LogicalType;
 import com.ozcaar.invirtual.common.exception.global.GlobalBadRequestException;
-import com.ozcaar.invirtual.draft.dto.configuration.EventConfigurationV2;
 
 @Service
 public class EventConfigurationService {
@@ -35,7 +34,7 @@ public class EventConfigurationService {
                     .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
             .build();
 
-    public <T extends EventConfigurationV2> T validateV2(JsonNode configuration, Class<T> contract) {
+    public void validateStructure(JsonNode configuration) {
         if (configuration == null || !configuration.isObject()) {
             throw new GlobalBadRequestException("La configuración debe ser un objeto JSON.");
         }
@@ -44,9 +43,20 @@ public class EventConfigurationService {
             if (V2_MAPPER.writeValueAsBytes(configuration).length > MAX_V2_BYTES) {
                 throw new GlobalBadRequestException("La configuración v2 supera el límite de 16 KiB.");
             }
-            T data = V2_MAPPER.treeToValue(configuration, contract);
-            if (data.event() != null) validateEvent(data.event());
-            return data;
+        } catch (JsonProcessingException ex) {
+            throw new GlobalBadRequestException("No se pudo leer la configuración del evento.");
+        }
+    }
+
+    public EventConfigurationV2.Event validateCommon(JsonNode configuration) {
+        var event = read(configuration, EventConfigurationV2.class).event();
+        if (event != null) validateEvent(event);
+        return event;
+    }
+
+    public <T> T read(JsonNode node, Class<T> contract) {
+        try {
+            return V2_MAPPER.treeToValue(node, contract);
         } catch (JsonProcessingException ex) {
             throw new GlobalBadRequestException("La configuración v2 contiene una propiedad o un tipo de dato no admitido.");
         }
